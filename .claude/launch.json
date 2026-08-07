@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "eyeye-agent",
+      "runtimeExecutable": "utils/eyeye-agent/.venv/bin/uvicorn",
+      "runtimeArgs": ["--app-dir", "utils/eyeye-agent", "app.main:app", "--port", "8000"],
+      "port": 8000
+    }
+  ]
+}
