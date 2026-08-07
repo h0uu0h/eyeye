@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "eyeye-agent",
-      "runtimeExecutable": "utils/eyeye-agent/.venv/bin/uvicorn",
-      "runtimeArgs": ["--app-dir", "utils/eyeye-agent", "app.main:app", "--port", "8000"],
+      "runtimeExecutable": "eyeye-agent/.venv/bin/uvicorn",
+      "runtimeArgs": ["--app-dir", "eyeye-agent", "app.main:app", "--port", "8000"],
       "port": 8000
     }
   ]
