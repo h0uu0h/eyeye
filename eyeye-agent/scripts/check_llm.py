@@ -1,4 +1,4 @@
-"""M1 smoke test: perform one request against the configured model."""
+"""Minimal live-model smoke test through the production dsh composition."""
 
 from __future__ import annotations
 
@@ -9,14 +9,18 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.core.llm import LLMClient  # noqa: E402
+from app.core.agent import Agent  # noqa: E402
 
 
 def main() -> None:
-    reply = LLMClient().complete(
-        [{"role": "user", "content": "请只回复：LLM 链路正常"}]
-    )
-    print(reply.get("content", ""))
+    agent = Agent()
+    try:
+        result = agent.run("请只回复：LLM 链路正常")
+    finally:
+        agent.close()
+    if "LLM 链路正常" not in result.content:
+        raise AssertionError(f"Unexpected model reply: {result.content!r}")
+    print(result.content)
 
 
 if __name__ == "__main__":

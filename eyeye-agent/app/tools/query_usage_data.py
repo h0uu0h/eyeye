@@ -6,24 +6,9 @@ from collections import defaultdict
 from datetime import date
 from typing import Any
 
-from app.core.registry import tool
 from app.storage import repository
 
 
-@tool(
-    name="query_usage_data",
-    description="查询当前用户在指定日期区间的聚合用眼数据；涉及用眼数字时必须调用",
-    parameters={
-        "type": "object",
-        "properties": {
-            "user_id": {"type": "integer", "description": "当前用户 ID，固定为 1"},
-            "start_date": {"type": "string", "format": "date", "description": "开始日期 YYYY-MM-DD"},
-            "end_date": {"type": "string", "format": "date", "description": "结束日期 YYYY-MM-DD"},
-        },
-        "required": ["user_id", "start_date", "end_date"],
-        "additionalProperties": False,
-    },
-)
 def query_usage_data(user_id: int, start_date: str, end_date: str) -> dict[str, Any]:
     if user_id != 1:
         raise ValueError("Phase 1 only permits user_id=1")

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="data:,">
   <title>护眼助手</title>
   <style>
     :root {
@@ -405,7 +406,7 @@
     const connection = document.querySelector('#connection');
     const connectionText = document.querySelector('#connection-text');
     const emptyMarkup = document.querySelector('#empty').outerHTML;
-    const history = [];
+    let sessionId = null;
     let isSending = false;
 
     function appendInline(target, text) {
@@ -562,9 +563,10 @@
         addStepBlock(bodyWrap, '参数', data.arguments);
         step.append(summary, bodyWrap);
         shell.steps.appendChild(step);
-        running.push({ step, status, bodyWrap });
+        running.push({ callId: data.call_id, step, status, bodyWrap });
       } else if (data.type === 'tool_result') {
-        const entry = running.shift();
+        const match = running.findIndex((entry) => entry.callId === data.call_id);
+        const entry = match >= 0 ? running.splice(match, 1)[0] : running.shift();
         if (!entry) return;
         entry.step.classList.remove('is-running');
         entry.step.classList.add(data.ok ? 'is-ok' : 'is-fail');
@@ -597,7 +599,7 @@
 
     newChat.addEventListener('click', () => {
       if (isSending) return;
-      history.length = 0;
+      sessionId = null;
       messagesInner.innerHTML = emptyMarkup;
       bindPromptButtons(messagesInner);
       input.value = '';
@@ -610,9 +612,7 @@
       const text = input.value.trim();
       if (!text || isSending) return;
 
-      const priorHistory = history.slice(-20);
       addMessage('user', text);
-      history.push({ role: 'user', content: text });
       input.value = '';
       resetComposerHeight();
       isSending = true;
@@ -626,11 +626,16 @@
         const response = await fetch('/chat/stream', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: text, history: priorHistory, user_id: 1 })
+          body: JSON.stringify({ message: text, session_id: sessionId, user_id: 1 })
         });
         if (!response.ok || !response.body) {
           let detail = '请求失败，请稍后重试';
-          try { detail = (await response.json()).detail || detail; } catch (_) {}
+          try {
+            const payload = await response.json();
+            detail = typeof payload.detail === 'string'
+              ? payload.detail
+              : payload.detail?.message || detail;
+          } catch (_) {}
           throw new Error(detail);
         }
 
@@ -648,14 +653,17 @@
             for (const line of chunk.split('\n')) {
               if (!line.startsWith('data: ')) continue;
               const data = JSON.parse(line.slice(6));
-              if (data.type === 'error') throw new Error(data.message || '请求失败，请稍后重试');
+              if (data.type === 'error') {
+                if (data.code === 'resume-unsupported') sessionId = null;
+                throw new Error(data.message || '请求失败，请稍后重试');
+              }
               applyEvent(shell, data, running);
               if (data.type === 'reply') reply = data;
             }
           }
         }
         if (!reply) throw new Error('连接中断，请重试');
-        history.push({ role: 'assistant', content: reply.content });
+        sessionId = reply.session_id;
       } catch (error) {
         shell.wait.remove();
         const failure = document.createElement('p');

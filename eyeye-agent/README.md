@@ -1,14 +1,16 @@
-# 护眼 AI Agent · Phase 1
+# 护眼 AI Agent · DeepSeek Harness 版
 
-一个可扩展的护眼 Agent 骨架：用户消息进入手写 tool-use 循环，模型按需查询本地聚合数据或证据语料，再生成带数据或来源的回复。本阶段不实现提醒、日报、真实硬件接入或完整医学知识库。
+护眼 Agent 的运行时已从手写 tool-use 循环迁移到 DeepSeek Harness。FastAPI 进程持有一个可复用的 dsh runtime，四个本地业务工具通过 stdio MCP 接入；模型只能查询聚合数据和证据语料，不能直接访问 SQLite、文件系统或采集进程。
 
 ## 运行要求
 
-- Python 3.11 或更高版本
+- Python 3.11 或更高版本（`deepseek-harness-sdk==0.1.1rc1`）
 - 项目根目录 `.env` 包含 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`MODEL`
 - `OPENAI_BASE_URL` 指向支持 Chat Completions 与 function calling 的 OpenAI 兼容端点
 
-密钥仅由 `app/config.py` 通过 `python-dotenv` 读取；不要把 `.env`、`data/` 或运行日志提交到版本库。
+密钥仅由 `app/config.py` 读取并通过环境变量交给 dsh 的 `llm-pi-ai` adapter；`cordis.yml` 不保存密钥。不要把 `.env`、`data/` 或会话日志提交到版本库。
+
+本机通过环境代理访问外网时，应用默认给捆绑 Node runtime 设置 `NODE_USE_ENV_PROXY=1`。可直连的部署无需额外配置。
 
 ## 10 分钟启动
 
@@ -22,9 +24,10 @@ python -m pip install -r requirements.txt
 
 当前交付目录已经从父目录复制了 `.env`。如果在新机器上部署，请自行把已配置的 `.env` 放到本目录；不要把密钥粘贴到命令、文档或日志中。
 
-先验证模型并生成可重复的 30 天模拟数据：
+先验证 MCP、模型链路，再按需生成可重复的 30 天模拟数据：
 
 ```bash
+python scripts/check_mcp_tools.py
 python scripts/check_llm.py
 python scripts/seed_mock_data.py
 ```
@@ -41,28 +44,31 @@ uvicorn app.main:app --reload
 
 1. 运行 `python scripts/seed_mock_data.py`，输出应显示 30 条 daily summaries。
 2. 启动 Web 服务，在聊天页问“我这周用眼时长怎么样”。
-3. 回复下方应显示调用了 `query_usage_data`，数字来自本地 `daily_summary`。
-4. 再问“20-20-20 是什么”，应调用 `search_knowledge` 且回复注明来源。
+3. 回复下方应显示调用了 `query_usage_data`；dsh 日志中的完整工具名是 `mcp__eyeye__query_usage_data`，数字来自本地 `daily_summary`。
+4. 再问“20-20-20 是什么”，应调用 `mcp__eyeye__search_knowledge` 且回复注明来源。
 
 也可在命令行完成 M3 验收：
 
 ```bash
-# 确定性模型：验证真实 agent 循环、registry、工具和数据库，不产生 API 调用
+# 验证四个 MCP schema 与旧业务函数的 JSON 逐字节等价，不调用模型
+python scripts/check_mcp_tools.py
+
+# 使用 .env 中的真实模型跑完整 dsh 验收
 python scripts/check_agent.py
 
-# 使用 .env 中配置的真实模型验证 function calling
-python scripts/check_agent.py --live
+# 验证 FastAPI SSE 工具流与跨请求持久会话
+python scripts/check_api.py
 ```
 
-脚本覆盖本周数据、20-20-20、拒绝编造昨日数据和当前时间四种场景。
+真实验收覆盖本周数据、20-20-20、拒绝编造昨日数据、当前时间、眨眼/视距/离屏统计，以及不靠前端回传历史的持久多轮会话。API 验收还会校验 SSE 的工具调用/结果 `call_id` 配对，并用同一个 `session_id` 继续普通 `/chat` 请求。
 
 ## 扩展性验收 B
 
 ### 新增工具
 
-一个工具就是 `app/tools/` 下的一个自包含文件：在函数上使用 `@tool(...)` 同时完成 schema 声明和注册。`app/tools/__init__.py` 会在启动时自动发现模块，Agent 只依赖 registry，无需改循环。
+业务函数仍放在 `app/tools/` 下，保持无框架依赖。MCP 名称、描述和原有 JSON Schema 在 `app/mcp_server.py` 的 `TOOL_SPECS` 中显式注册；不再使用装饰器和 `pkgutil` 自动发现。
 
-`app/tools/get_current_time.py` 是扩展演示：它没有对应的 core 改动，重启后问“现在几点”即可看到 `get_current_time` 调用。新增其他工具时照此新建一个文件即可。
+新增工具时先创建纯业务函数，再把它加入 `TOOL_SPECS`。所有返回值必须可 JSON 序列化；涉及用户行为的数据只能返回聚合，数据库访问仍必须经 `app/storage/repository.py`。
 
 ### 新增数据源
 
@@ -78,25 +84,63 @@ class NewSource(DataSource):
 
 数据源只产出统一事件，不直接访问 SQLite。采集流程把事件交给 `storage/repository.py` 落库和聚合；禁止给单个来源新建专用表。
 
+## 真实数据采集（Phase 1.5）
+
+Phase 1 的 mock 之外，现在有两个真实数据源，均为长驻脚本、幂等落库（按天替换本源事件），采集期间 agent 即可查询到最新数据：
+
+### Mac 屏幕使用（mac_tracker）
+
+```bash
+python scripts/track_mac_usage.py --purge-mock
+```
+
+通过 `lsappinfo`（前台 app）和 `ioreg`（空闲时长）采样，无需任何系统权限。连续无输入超过 3 分钟自动断开会话；会话内按前台 app 分段，产出 `screen_session` 事件并重建 `daily_summary`。`--purge-mock` 会清掉覆盖日期内的 mock 数据以免重复计数。
+
+### 摄像头行为（camera）
+
+```bash
+pip install -r requirements-vision.txt
+python scripts/track_camera.py
+```
+
+由仓库根目录的 blink_detect.py 原型演化而来：MediaPipe FaceMesh + EAR 眨眼判定（替代原 CNN 模型，无 TensorFlow 依赖），虹膜直径估算视距。每分钟产出一条 `camera_minute` 事件（在屏比例、眨眼数、平均/最小视距），人脸消失 ≥20 秒产出 `screen_break` 事件——后者是"提醒后验证是否真的休息"这一行为闭环的感知基础。原始帧不落盘、不出进程，仅存分钟级聚合。首次运行需在系统设置中给终端授权摄像头。
+
+对应的查询工具是 `app/tools/query_behavior_stats.py`（`query_behavior_stats`），聊天中询问眨眼、视距、离屏休息即会触发。
+
 ### 更换模型或端点
 
-只修改 `.env` 中的 `MODEL`，或同时修改 `OPENAI_BASE_URL`，重启进程即可。上层代码不引用具体模型名或服务地址。可再次运行 `python scripts/check_llm.py` 验证。
+只修改 `.env` 中的 `MODEL`，或同时修改 `OPENAI_BASE_URL`，重启进程即可。`cordis.yml` 的 `openai` route 通过 `llm-pi-ai` 使用 Chat Completions 协议。可再次运行 `python scripts/check_llm.py` 验证。
 
 ## API
 
 - `GET /`：静态聊天页
 - `GET /health`：返回 `{"status":"ok"}`
-- `POST /chat`：请求体为 `{"message":"...", "history":[], "user_id":1}`；返回回复、调用过的工具、轮数和本地日志 session ID
+- `POST /chat`：首轮请求体为 `{"message":"...", "user_id":1}`；后续轮次增加服务端返回的 `session_id`
+- `POST /chat/stream`：同一请求语义的 SSE 接口，实时返回 reasoning、工具调用/结果和最终 reply
 
-Phase 1 固定单用户 `user_id=1`。前端最多回传最近 20 条 user/assistant 历史；工具调用消息由服务端管理，不接受客户端伪造。
+当前固定单用户 `user_id=1`。前端只发送增量消息和 `session_id`，不再回传 user/assistant 历史；完整消息、工具调用和结果由 dsh 的服务端会话维护。
 
 ## 设计边界
 
 - SQLite 使用统一 `eye_usage_events` 和 `daily_summary`；业务代码只能经 repository 访问。
 - LLM 只收到工具返回的每日/区间聚合，不收到逐条原始事件。
 - `KnowledgeStore.search(query, audience, evidence_level)` 接口固定；当前 `MemoryStore` 仅加载三条示例语料。
-- Agent 最多运行 8 轮。每轮完整消息及工具入参/出参写入 `data/agent_logs/*.jsonl`，目录默认忽略。
+- `cordis.yml` 不挂载 bash 或文件系统工具，避免模型绕过聚合工具读取原始数据；保留子代理、JSONL/Zstd 会话持久化、语义 checkpoint 和内建压缩。
+- 当前不开放 Code Mode：它会增加接近通用代码执行的能力，与本服务只允许读取聚合数据的边界冲突。需要时应先设计隔离环境和最小绑定，再单独启用。
+- 当前不开放定时任务：Harness 内的 timer 只能在活会话中触发，而现有 Python SDK + HTTP/SSE 接口没有可靠的后台结果投递通道；在补齐投递与重启恢复前不对外承诺该能力。
+- dsh 会话写入 `data/sessions/`，目录默认忽略。`SYSTEM_PROMPT` 保持字节级恒定；当前日期和 `user_id` 只进入新会话的第一条用户上下文。
 - 助手不是医生，不做诊断、不推荐处方药或治疗方案；知识库无结果时应明确说明没有依据。
+
+## 当前 Harness 限制
+
+`deepseek-harness-sdk==0.1.1rc1` 在同一个 FastAPI/dsh 进程内可以按 `session_id` 持续多轮，但 Python JSON-RPC 入口尚未暴露 `resume`、`fork`、`replay`：
+
+- 服务重启后，旧 `session_id` 会返回 `resume-unsupported`，前端会提示用户新建对话。
+- fork/replay 暂不作为 API 暴露。
+- Code Mode 与定时任务暂不挂载；这两项不是当前降级迁移的已交付能力。
+- 完整 Phase 0 证据与复跑方式见仓库的 `spike/dsh/FINDINGS.md`。
+
+迁移在独立分支 `agent/migrate-to-dsh` 上进行；`main` 保留旧手写 runtime，作为 dsh developer preview 期间的回退路径。
 
 ## 示例语料来源
 
