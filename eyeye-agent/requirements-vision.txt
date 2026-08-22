@@ -1,0 +1,5 @@
+# 摄像头行为采集（scripts/track_camera.py）的额外依赖；基础服务不需要
+# mediapipe 1.x 移除了 solutions API，必须固定 0.10.x
+mediapipe==0.10.21
+opencv-python>=4.9
+numpy<2

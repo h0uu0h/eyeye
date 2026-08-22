@@ -79,7 +79,8 @@ def rebuild_daily_summaries(user_id: int, start_date: date, end_date: date) -> i
             """
             SELECT started_at, ended_at, app_name
             FROM eye_usage_events
-            WHERE user_id = ? AND date(started_at) BETWEEN ? AND ?
+            WHERE user_id = ? AND event_type = 'screen_session'
+              AND date(started_at) BETWEEN ? AND ?
             ORDER BY started_at
             """,
             (user_id, start_date.isoformat(), end_date.isoformat()),
@@ -159,6 +160,55 @@ def query_daily_summaries(
         }
         for row in rows
     ]
+
+
+def query_events(
+    user_id: int,
+    start_date: date,
+    end_date: date,
+    source: str | None = None,
+    event_type: str | None = None,
+) -> list[dict[str, Any]]:
+    if end_date < start_date:
+        raise ValueError("end_date must not be earlier than start_date")
+    sql = """
+        SELECT source, event_type, started_at, ended_at, app_name, meta
+        FROM eye_usage_events
+        WHERE user_id = ? AND date(started_at) BETWEEN ? AND ?
+    """
+    params: list[Any] = [user_id, start_date.isoformat(), end_date.isoformat()]
+    if source is not None:
+        sql += " AND source = ?"
+        params.append(source)
+    if event_type is not None:
+        sql += " AND event_type = ?"
+        params.append(event_type)
+    sql += " ORDER BY started_at"
+    with db.connection() as database:
+        rows = database.execute(sql, params).fetchall()
+    return [
+        {
+            "source": row["source"],
+            "event_type": row["event_type"],
+            "started_at": row["started_at"],
+            "ended_at": row["ended_at"],
+            "app_name": row["app_name"],
+            "meta": json.loads(row["meta"] or "{}"),
+        }
+        for row in rows
+    ]
+
+
+def count_events(user_id: int, source: str, day: date) -> int:
+    with db.connection() as database:
+        row = database.execute(
+            """
+            SELECT COUNT(*) AS n FROM eye_usage_events
+            WHERE user_id = ? AND source = ? AND date(started_at) = ?
+            """,
+            (user_id, source, day.isoformat()),
+        ).fetchone()
+    return int(row["n"])
 
 
 def get_user(user_id: int) -> dict[str, Any] | None:
