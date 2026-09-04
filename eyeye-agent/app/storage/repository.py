@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from collections import defaultdict
 from collections.abc import Iterable
 from datetime import date, datetime
@@ -14,6 +15,237 @@ from app.storage import db
 
 def initialize_database() -> None:
     db.initialize()
+
+
+def _now() -> str:
+    return datetime.now().astimezone().isoformat()
+
+
+def _conversation_title(text: str) -> str:
+    title = " ".join(text.strip().split())
+    if not title:
+        return "新对话"
+    return f"{title[:28]}…" if len(title) > 28 else title
+
+
+def _validate_audience(audience: str) -> str:
+    if audience not in {"doctor", "parent", "child"}:
+        raise ValueError("audience must be 'doctor', 'parent', or 'child'")
+    return audience
+
+
+def create_conversation(
+    *, user_id: int, audience: str, first_message: str | None = None
+) -> dict[str, Any]:
+    if user_id != 1:
+        raise ValueError("Only user_id=1 is supported")
+    audience = _validate_audience(audience)
+    conversation_id = f"chat-{uuid.uuid4().hex}"
+    now = _now()
+    title = _conversation_title(first_message or "")
+    with db.connection() as database:
+        database.execute(
+            """
+            INSERT INTO conversations
+                (id, user_id, audience, title, runtime_session_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, NULL, ?, ?)
+            """,
+            (conversation_id, user_id, audience, title, now, now),
+        )
+        database.commit()
+    return {
+        "id": conversation_id,
+        "audience": audience,
+        "title": title,
+        "created_at": now,
+        "updated_at": now,
+        "message_count": 0,
+    }
+
+
+def list_conversations(*, user_id: int) -> list[dict[str, Any]]:
+    if user_id != 1:
+        raise ValueError("Only user_id=1 is supported")
+    with db.connection() as database:
+        rows = database.execute(
+            """
+            SELECT c.id, c.audience, c.title, c.created_at, c.updated_at,
+                   COUNT(m.id) AS message_count
+            FROM conversations AS c
+            LEFT JOIN conversation_messages AS m ON m.conversation_id = c.id
+            WHERE c.user_id = ?
+            GROUP BY c.id
+            ORDER BY c.updated_at DESC
+            """,
+            (user_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_conversation(
+    *, conversation_id: str, user_id: int
+) -> dict[str, Any] | None:
+    if user_id != 1:
+        raise ValueError("Only user_id=1 is supported")
+    with db.connection() as database:
+        row = database.execute(
+            """
+            SELECT id, audience, title, runtime_session_id, created_at, updated_at
+            FROM conversations
+            WHERE id = ? AND user_id = ?
+            """,
+            (conversation_id, user_id),
+        ).fetchone()
+        if row is None:
+            return None
+        messages = database.execute(
+            """
+            SELECT id, role, content, steps, created_at
+            FROM conversation_messages
+            WHERE conversation_id = ?
+            ORDER BY id
+            """,
+            (conversation_id,),
+        ).fetchall()
+    return {
+        **dict(row),
+        "messages": [
+            {
+                "id": message["id"],
+                "role": message["role"],
+                "content": message["content"],
+                "steps": json.loads(message["steps"] or "[]"),
+                "created_at": message["created_at"],
+            }
+            for message in messages
+        ],
+    }
+
+
+def append_conversation_message(
+    *,
+    conversation_id: str,
+    user_id: int,
+    role: str,
+    content: str,
+    steps: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if user_id != 1:
+        raise ValueError("Only user_id=1 is supported")
+    if role not in {"user", "assistant"}:
+        raise ValueError("role must be 'user' or 'assistant'")
+    now = _now()
+    with db.connection() as database:
+        conversation = database.execute(
+            "SELECT title FROM conversations WHERE id = ? AND user_id = ?",
+            (conversation_id, user_id),
+        ).fetchone()
+        if conversation is None:
+            raise LookupError("Conversation not found")
+        cursor = database.execute(
+            """
+            INSERT INTO conversation_messages
+                (conversation_id, role, content, steps, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                conversation_id,
+                role,
+                content,
+                json.dumps(steps or [], ensure_ascii=False),
+                now,
+            ),
+        )
+        if role == "user" and conversation["title"] == "新对话":
+            database.execute(
+                "UPDATE conversations SET title = ? WHERE id = ?",
+                (_conversation_title(content), conversation_id),
+            )
+        database.execute(
+            "UPDATE conversations SET updated_at = ? WHERE id = ?",
+            (now, conversation_id),
+        )
+        database.commit()
+    return {
+        "id": cursor.lastrowid,
+        "role": role,
+        "content": content,
+        "steps": steps or [],
+        "created_at": now,
+    }
+
+
+def set_conversation_runtime_session(
+    *, conversation_id: str, user_id: int, runtime_session_id: str
+) -> None:
+    with db.connection() as database:
+        cursor = database.execute(
+            """
+            UPDATE conversations
+            SET runtime_session_id = ?
+            WHERE id = ? AND user_id = ?
+            """,
+            (runtime_session_id, conversation_id, user_id),
+        )
+        if cursor.rowcount != 1:
+            raise LookupError("Conversation not found")
+        database.execute(
+            """
+            INSERT OR IGNORE INTO conversation_runtime_sessions
+                (conversation_id, session_id, created_at)
+            VALUES (?, ?, ?)
+            """,
+            (conversation_id, runtime_session_id, _now()),
+        )
+        database.commit()
+
+
+def conversation_runtime_session_ids(
+    *, conversation_id: str, user_id: int
+) -> list[str]:
+    with db.connection() as database:
+        rows = database.execute(
+            """
+            SELECT sessions.session_id
+            FROM conversation_runtime_sessions AS sessions
+            JOIN conversations AS conversations
+              ON conversations.id = sessions.conversation_id
+            WHERE sessions.conversation_id = ? AND conversations.user_id = ?
+            """,
+            (conversation_id, user_id),
+        ).fetchall()
+    return [str(row["session_id"]) for row in rows]
+
+
+def rename_conversation(
+    *, conversation_id: str, user_id: int, title: str
+) -> dict[str, Any] | None:
+    normalized = " ".join(title.strip().split())
+    if not normalized:
+        raise ValueError("title must not be empty")
+    now = _now()
+    with db.connection() as database:
+        cursor = database.execute(
+            """
+            UPDATE conversations SET title = ?, updated_at = ?
+            WHERE id = ? AND user_id = ?
+            """,
+            (normalized[:80], now, conversation_id, user_id),
+        )
+        database.commit()
+    if cursor.rowcount != 1:
+        return None
+    return {"id": conversation_id, "title": normalized[:80], "updated_at": now}
+
+
+def delete_conversation(*, conversation_id: str, user_id: int) -> bool:
+    with db.connection() as database:
+        cursor = database.execute(
+            "DELETE FROM conversations WHERE id = ? AND user_id = ?",
+            (conversation_id, user_id),
+        )
+        database.commit()
+    return cursor.rowcount == 1
 
 
 def upsert_user(user_id: int, name: str, audience: str) -> None:

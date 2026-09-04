@@ -4,4 +4,6 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+desktop/node_modules/
+desktop/dist/
 .DS_Store

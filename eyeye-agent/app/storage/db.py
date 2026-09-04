@@ -10,6 +10,48 @@ from app import config
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    audience TEXT NOT NULL CHECK(audience IN ('doctor','parent','child')),
+    title TEXT NOT NULL,
+    runtime_session_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversations_user_updated
+ON conversations(user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS conversation_runtime_sessions (
+    conversation_id TEXT NOT NULL,
+    session_id TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversation_runtime_sessions_conversation
+ON conversation_runtime_sessions(conversation_id);
+
+INSERT OR IGNORE INTO conversation_runtime_sessions
+    (conversation_id, session_id, created_at)
+SELECT id, runtime_session_id, updated_at
+FROM conversations
+WHERE runtime_session_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS conversation_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conversation_id TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+    content TEXT NOT NULL,
+    steps JSON NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_conversation_messages_conversation
+ON conversation_messages(conversation_id, id);
+
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -40,6 +82,113 @@ CREATE TABLE IF NOT EXISTS daily_summary (
     top_apps JSON,
     PRIMARY KEY (user_id, date)
 );
+
+-- 主闭环：病历与检查资料。医院系统接入是适配器，MVP 用 hospital_mock 顶。
+CREATE TABLE IF NOT EXISTS medical_records (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    record_date TEXT NOT NULL,
+    record_type TEXT NOT NULL,
+    source TEXT NOT NULL,
+    data JSON NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_medical_records_user_date
+ON medical_records(user_id, record_date);
+
+-- 儿童感受表达。手表/硬件接入是适配器，MVP 由儿童端页面与 watch_mock 写入。
+CREATE TABLE IF NOT EXISTS feelings_log (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    felt_at TEXT NOT NULL,
+    feeling TEXT NOT NULL,
+    source TEXT NOT NULL
+);
+
+-- 特殊表现候选事件：观察聚合的结果，单次候选不对外。
+CREATE TABLE IF NOT EXISTS candidate_events (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    kind TEXT NOT NULL,
+    window_start TEXT NOT NULL,
+    window_end TEXT NOT NULL,
+    observed_days INTEGER NOT NULL,
+    covered_min INTEGER NOT NULL,
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+        CHECK(status IN ('pending','confirmed','dismissed')),
+    created_at TEXT NOT NULL
+);
+
+-- 关注事项：家长确认后才存在；状态不是风险等级。
+CREATE TABLE IF NOT EXISTS concerns (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    title TEXT NOT NULL,
+    description TEXT,
+    origin TEXT NOT NULL CHECK(origin IN ('parent','system_event')),
+    status TEXT NOT NULL DEFAULT 'observing'
+        CHECK(status IN ('observing','professional','archived')),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS concern_timeline (
+    id INTEGER PRIMARY KEY,
+    concern_id INTEGER NOT NULL REFERENCES concerns(id) ON DELETE CASCADE,
+    happened_at TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    content TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_concern_timeline_concern
+ON concern_timeline(concern_id, happened_at);
+
+-- 专业检查提示：只能由版本化固定规则触发，记录规则版本与触发事实。
+CREATE TABLE IF NOT EXISTS check_prompts (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    rule_id TEXT NOT NULL,
+    rule_version TEXT NOT NULL,
+    triggered_at TEXT NOT NULL,
+    facts JSON NOT NULL,
+    message TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','acknowledged'))
+);
+
+-- 就诊资料包：家长侧生成，医生侧消费同一份数据。
+CREATE TABLE IF NOT EXISTS visit_packages (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    concern_id INTEGER REFERENCES concerns(id),
+    created_at TEXT NOT NULL,
+    summary JSON NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ready' CHECK(status IN ('ready','replied'))
+);
+
+-- 管理计划：医生录一次，三层呈现（医生记录 / 家长执行事项 / 儿童适龄行动）。
+-- 阶段切换只发生在这里：stage 由医生提交时确认。
+CREATE TABLE IF NOT EXISTS doctor_plans (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    package_id INTEGER REFERENCES visit_packages(id),
+    created_at TEXT NOT NULL,
+    stage TEXT NOT NULL CHECK(stage IN ('prevention','risk_watch','myopia_control')),
+    doctor_record TEXT NOT NULL,
+    parent_actions JSON NOT NULL,
+    child_actions JSON NOT NULL,
+    review_at TEXT
+);
+
+-- 儿童行动完成记录：区分自主等级，回流到家长趋势与医生下一次摘要。
+CREATE TABLE IF NOT EXISTS action_log (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    plan_id INTEGER REFERENCES doctor_plans(id),
+    action_text TEXT NOT NULL,
+    completed_at TEXT NOT NULL,
+    autonomy TEXT NOT NULL CHECK(autonomy IN ('self','prompted','invited','negotiated'))
+);
 """
 
 
@@ -49,6 +198,7 @@ def connection() -> Iterator[sqlite3.Connection]:
     database = sqlite3.connect(config.DATABASE_PATH)
     database.row_factory = sqlite3.Row
     database.execute("PRAGMA foreign_keys = ON")
+    database.execute("PRAGMA busy_timeout = 5000")
     try:
         yield database
     finally:

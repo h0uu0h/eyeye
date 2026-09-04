@@ -153,6 +153,18 @@ class Agent:
             self._harness.close()
             self._live_session_ids.clear()
 
+    def has_live_session(self, session_id: str | None) -> bool:
+        """Return whether this process can continue a Harness session directly."""
+        if not session_id:
+            return False
+        with self._lock:
+            return session_id in self._live_session_ids
+
+    def forget_session(self, session_id: str) -> None:
+        """Stop considering a deleted conversation resumable in this process."""
+        with self._lock:
+            self._live_session_ids.discard(session_id)
+
     @staticmethod
     def _validate_message(user_message: str, user_id: int) -> str:
         if user_id != 1:

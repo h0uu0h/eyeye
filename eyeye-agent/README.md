@@ -1,6 +1,6 @@
-# 护眼 AI Agent · DeepSeek Harness 版
+# EyeEye 护眼 Agent · DeepSeek Harness 桌面版
 
-护眼 Agent 的运行时已从手写 tool-use 循环迁移到 DeepSeek Harness。FastAPI 进程持有一个可复用的 dsh runtime，四个本地业务工具通过 stdio MCP 接入；模型只能查询聚合数据和证据语料，不能直接访问 SQLite、文件系统或采集进程。
+EyeEye 现在以 macOS 桌面 App 作为产品入口。App 启动时会在本机自动拉起 FastAPI 与 DeepSeek Harness，关闭 App 时一并停止；四个本地业务工具通过 stdio MCP 接入，模型只能查询聚合数据和证据语料，不能直接访问 SQLite、文件系统或采集进程。
 
 ## 运行要求
 
@@ -12,7 +12,48 @@
 
 本机通过环境代理访问外网时，应用默认给捆绑 Node runtime 设置 `NODE_USE_ENV_PROXY=1`。可直连的部署无需额外配置。
 
-## 10 分钟启动
+## 桌面 App（推荐）
+
+后端环境安装完成后，在 `desktop/` 目录执行：
+
+```bash
+bun install
+bun run dev
+```
+
+生成本机可双击打开的 App：
+
+```bash
+bun run pack:local
+```
+
+产物位于 `desktop/dist/mac-arm64/EyeEye.app`。当前是本机开发包，会使用 `~/eyeye/eyeye-agent` 中的 `.env`、`.venv`、数据和静态前端，不是可复制到其他电脑直接运行的签名安装包。后端日志写入 `~/Library/Logs/EyeEye/eyeye-backend.log`。
+
+## 三端产品壳与主闭环
+
+当前桌面端以同一套原生 React/Loom 壳支持医生、家长和儿童角色，并实现了确认稿的主闭环
+「日常感知 → 家长理解 → 医疗决策 → 回流家庭」（`/loop/*` API）：
+
+- 家长端「家长首页」：一句结论 + 有效观察覆盖 + 待办（候选事件确认、专业检查提示）+ 关注事项时间线 + 就诊资料包生成。
+- 医生端「医生工作台」：临床事件队列 → 一分钟事实摘要（含 hospital_mock 的演示检查记录）→ 录一次管理计划、三层下发；阶段切换只发生在医生提交计划时。
+- 儿童端「我的今天」：今日状态、医生计划翻译成的适龄行动（完成记录自主等级）、感受表达。
+- 三端共用：眼部数据与行为数据页面、护眼助手对话（写入 SQLite，刷新可恢复）。
+
+真实数据接不进来的部分留了适配器接口、用 mock 顶（界面均标注演示数据）：
+医院病历走 `app/datasources/hospital_adapter.py`，手表户外/感受走 `watch_adapter.py`。
+专业检查提示只能由 `app/rules/check_rules.json` 的版本化固定规则触发（当前为 draft
+占位阈值，待眼科医生确认）；有效观察覆盖由 `app/core/coverage.py` 统一计算，是所有
+对外比率的唯一分母。
+
+跑通完整演示链路：
+
+```bash
+python scripts/seed_loop_demo.py
+```
+
+角色切换只改变信息架构和表达粒度，不改变医疗边界、证据标准或本地数据隔离方式。
+
+## 首次安装后端环境
 
 在 `eyeye-agent/` 目录执行：
 
@@ -32,13 +73,13 @@ python scripts/check_llm.py
 python scripts/seed_mock_data.py
 ```
 
-启动服务：
+以下方式只用于单独调试 Web 服务：
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-浏览器打开 [http://127.0.0.1:8000](http://127.0.0.1:8000)，健康检查为 `GET /health`。
+调试页为 [http://127.0.0.1:8000](http://127.0.0.1:8000)，健康检查为 `GET /health`；正常使用请从 EyeEye 桌面 App 进入。
 
 ## 链路验收 A
 

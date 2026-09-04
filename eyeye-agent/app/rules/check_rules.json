@@ -1,0 +1,29 @@
+{
+  "_comment": "专业检查提示的固定规则。规则必须经眼科医生确认后才能上线；当前全部为 draft 版本，阈值为占位值【待与眼科医生确认】。LLM 不读取也不修改本文件。",
+  "rules": [
+    {
+      "id": "R001",
+      "version": "0.1-draft",
+      "kind": "frequent_blink",
+      "confirmed_by_doctor": false,
+      "condition": {
+        "min_confirmed_events": 2,
+        "window_days": 14,
+        "min_observed_days": 3
+      },
+      "message": "最近 14 天内，家长已确认 {events} 次「频繁眨眼」观察记录（共覆盖 {observed_days} 个有效观察日）。这不是诊断。按照预设规则，建议安排一次专业眼科检查，由医生判断是否需要进一步处理。"
+    },
+    {
+      "id": "R002",
+      "version": "0.1-draft",
+      "kind": "long_near_use",
+      "confirmed_by_doctor": false,
+      "condition": {
+        "avg_daily_screen_min_gte": 300,
+        "window_days": 7,
+        "min_covered_days": 4
+      },
+      "message": "最近 7 天中有 {covered_days} 天有有效观察，日均屏幕时长约 {avg_screen_min} 分钟，持续高于预设阈值。这不是诊断。按照预设规则，建议在下次就诊时与医生讨论近距离用眼安排。"
+    }
+  ]
+}

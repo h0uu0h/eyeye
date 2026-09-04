@@ -6,4 +6,5 @@
 *.py[cod]
 .pytest_cache/
 eyeye-agent/data/
+eyeye-agent/frontend/node_modules/
 spike/dsh/sessions/

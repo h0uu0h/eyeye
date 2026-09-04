@@ -1,0 +1,37 @@
+{
+  "name": "eyeye-desktop",
+  "version": "0.1.0",
+  "description": "EyeEye local eye-care agent desktop application",
+  "author": "EyeEye",
+  "private": true,
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "dev": "electron .",
+    "pack:local": "electron-builder --mac dir --arm64"
+  },
+  "devDependencies": {
+    "electron": "41.7.1",
+    "electron-builder": "26.8.1"
+  },
+  "build": {
+    "appId": "com.eyeye.agent",
+    "productName": "EyeEye",
+    "asar": true,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.mjs",
+      "package.json",
+      "assets/icon.png"
+    ],
+    "mac": {
+      "category": "public.app-category.healthcare-fitness",
+      "icon": "assets/icon.png",
+      "identity": null,
+      "target": "dir"
+    }
+  }
+}
