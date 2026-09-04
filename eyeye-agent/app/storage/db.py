@@ -185,8 +185,12 @@ CREATE TABLE IF NOT EXISTS action_log (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
     plan_id INTEGER REFERENCES doctor_plans(id),
+    family_plan_item_id INTEGER REFERENCES family_plan_items(id),
+    action_id TEXT NOT NULL,
+    origin TEXT NOT NULL CHECK(origin IN ('doctor','family','default')),
     action_text TEXT NOT NULL,
     completed_at TEXT NOT NULL,
+    completion_date TEXT NOT NULL,
     autonomy TEXT NOT NULL CHECK(autonomy IN ('self','prompted','invited','negotiated'))
 );
 
@@ -219,6 +223,45 @@ def connection() -> Iterator[sqlite3.Connection]:
 def initialize() -> None:
     with connection() as database:
         database.executescript(SCHEMA)
+        # Migrate action rows created before stable action identities existed.
+        # Legacy rows remain readable with NULL identity fields, while all new
+        # completions use action_id + local completion_date as their invariant.
+        action_columns = {
+            str(row["name"])
+            for row in database.execute("PRAGMA table_info(action_log)").fetchall()
+        }
+        action_migrations = {
+            "family_plan_item_id": (
+                "ALTER TABLE action_log ADD COLUMN family_plan_item_id INTEGER "
+                "REFERENCES family_plan_items(id)"
+            ),
+            "action_id": "ALTER TABLE action_log ADD COLUMN action_id TEXT",
+            "origin": "ALTER TABLE action_log ADD COLUMN origin TEXT",
+            "completion_date": "ALTER TABLE action_log ADD COLUMN completion_date TEXT",
+        }
+        for column, statement in action_migrations.items():
+            if column not in action_columns:
+                database.execute(statement)
+        database.execute(
+            """
+            DELETE FROM action_log
+            WHERE action_id IS NOT NULL
+              AND completion_date IS NOT NULL
+              AND id NOT IN (
+                  SELECT MIN(id)
+                  FROM action_log
+                  WHERE action_id IS NOT NULL AND completion_date IS NOT NULL
+                  GROUP BY user_id, action_id, completion_date
+              )
+            """
+        )
+        database.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_action_log_one_completion_per_day
+            ON action_log(user_id, action_id, completion_date)
+            WHERE action_id IS NOT NULL AND completion_date IS NOT NULL
+            """
+        )
         # Older builds could race while scanning from multiple overview requests.
         # Collapse duplicate windows before enforcing the invariant in SQLite.
         database.execute(

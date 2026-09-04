@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app import config
 from app.core import camera_status as camera_runtime
@@ -235,11 +235,13 @@ def ack_prompt(prompt_id: int) -> dict[str, Any]:
 def _family_completions(
     items: list[dict[str, Any]], since: str
 ) -> dict[int, int]:
-    """{item_id: 本周完成次数}，按行动文本与计划项标题匹配。"""
-    done: dict[str, int] = {}
+    """{item_id: 本周完成次数}，只按稳定计划项 ID 归属。"""
+    done: dict[int, int] = {}
     for row in loop_repo.list_actions(USER_ID, since=since):
-        done[row["action_text"]] = done.get(row["action_text"], 0) + 1
-    return {item["id"]: done.get(item["title"], 0) for item in items}
+        item_id = row.get("family_plan_item_id")
+        if item_id is not None:
+            done[item_id] = done.get(item_id, 0) + 1
+    return {item["id"]: done.get(item["id"], 0) for item in items}
 
 
 CADENCE_LABEL = {"daily": "每天", "weekend": "周末"}
@@ -267,10 +269,18 @@ class FamilyPlanItemIn(BaseModel):
     title: str = Field(min_length=1, max_length=80)
     cadence: Literal["daily", "weekend"] = "daily"
 
+    @field_validator("title")
+    @classmethod
+    def normalize_title(cls, value: str) -> str:
+        title = " ".join(value.split())
+        if not title:
+            raise ValueError("行动标题不能为空")
+        return title
+
 
 @router.post("/family-plan", status_code=201)
 def create_family_plan_item(payload: FamilyPlanItemIn) -> dict[str, Any]:
-    return loop_repo.create_family_plan_item(USER_ID, payload.title.strip(), payload.cadence)
+    return loop_repo.create_family_plan_item(USER_ID, payload.title, payload.cadence)
 
 
 @router.post("/family-plan/{item_id}/archive")
@@ -396,6 +406,28 @@ class PlanIn(BaseModel):
     child_actions: list[str] = Field(default_factory=list, max_length=8)
     review_in_days: int | None = Field(default=None, ge=7, le=365)
 
+    @field_validator("doctor_record")
+    @classmethod
+    def normalize_record(cls, value: str) -> str:
+        record = value.strip()
+        if not record:
+            raise ValueError("医生记录不能为空")
+        return record
+
+    @field_validator("parent_actions", "child_actions")
+    @classmethod
+    def normalize_actions(cls, values: list[str]) -> list[str]:
+        normalized: list[str] = []
+        for value in values:
+            text = " ".join(value.split())
+            if not text:
+                raise ValueError("行动内容不能为空")
+            if len(text) > 200:
+                raise ValueError("单条行动不能超过 200 字")
+            if text not in normalized:
+                normalized.append(text)
+        return normalized
+
 
 @router.post("/doctor/plans", status_code=201)
 def create_plan(payload: PlanIn) -> dict[str, Any]:
@@ -451,46 +483,96 @@ def _plan_for_parent(plan: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------- 儿童端
 
 
+def _child_action_definitions(
+    today: date,
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """生成当天可执行行动及稳定身份；同文案的不同来源不再串记录。"""
+    plan = loop_repo.latest_doctor_plan(USER_ID)
+    actions: list[dict[str, Any]] = []
+    doctor_texts: set[str] = set()
+
+    if plan:
+        for index, item in enumerate(plan["child_actions"]):
+            text = " ".join(str(item.get("text", "")).split())
+            if not text or text in doctor_texts:
+                continue
+            doctor_texts.add(text)
+            actions.append(
+                {
+                    "id": f"doctor:{plan['id']}:{index}",
+                    "text": text,
+                    "origin": "doctor",
+                    "plan_id": plan["id"],
+                    "family_plan_item_id": None,
+                }
+            )
+
+    is_weekend = today.weekday() >= 5
+    for item in loop_repo.list_family_plan_items(USER_ID):
+        if item["cadence"] == "weekend" and not is_weekend:
+            continue
+        text = " ".join(item["title"].split())
+        if not text:
+            continue
+        actions.append(
+            {
+                "id": f"family:{item['id']}",
+                "text": text,
+                "origin": "family",
+                "plan_id": None,
+                "family_plan_item_id": item["id"],
+            }
+        )
+
+    if not actions:
+        defaults = [
+            ("look-away-1m", "起来望远 1 分钟"),
+            ("go-outside", "出门活动一会儿"),
+            ("adjust-posture", "调整一下坐姿"),
+        ]
+        actions.extend(
+            {
+                "id": f"default:{action_id}",
+                "text": text,
+                "origin": "default",
+                "plan_id": None,
+                "family_plan_item_id": None,
+            }
+            for action_id, text in defaults
+        )
+    return plan, actions
+
+
 @router.get("/child/today")
 def child_today() -> dict[str, Any]:
     """儿童今日页：当前状态、来自计划的适龄行动、感受表达。"""
     today = _today()
     usage = query_usage_data(USER_ID, today.isoformat(), today.isoformat())
     behavior = query_behavior_stats(USER_ID, today.isoformat(), today.isoformat())
-    plan = loop_repo.latest_doctor_plan(USER_ID)
+    plan, actions = _child_action_definitions(today)
 
     today_start = datetime.combine(today, time.min).astimezone().isoformat()
-    done_today = {row["action_text"] for row in loop_repo.list_actions(USER_ID, since=today_start)}
+    done_today = {
+        row["action_id"]
+        for row in loop_repo.list_actions(USER_ID, since=today_start)
+        if row.get("action_id")
+    }
     feelings_today = loop_repo.list_feelings(USER_ID, since=today_start)
-
-    actions: list[dict[str, Any]] = []
-    seen: set[str] = set()
-
-    def _add(text: str, origin: str) -> None:
-        if text not in seen:
-            seen.add(text)
-            actions.append({"text": text, "origin": origin, "done": text in done_today})
-
-    if plan:
-        for item in plan["child_actions"]:
-            _add(item["text"], "doctor")
-    # 家庭行动计划与医生行动并列；weekend 项只在周六周日出现
-    is_weekend = today.weekday() >= 5
-    for item in loop_repo.list_family_plan_items(USER_ID):
-        if item["cadence"] == "weekend" and not is_weekend:
-            continue
-        _add(item["title"], "family")
-    # 没有任何计划时给通用的基础行动（阶段一常规预防的默认离屏行动）
-    if not actions:
-        for text in ["起来望远 1 分钟", "出门活动一会儿", "调整一下坐姿"]:
-            _add(text, "default")
 
     return {
         "screen_min_today": usage.get("total_screen_min", 0) if usage.get("found") else 0,
         "break_count_today": behavior.get("break_count", 0) if behavior.get("found") else 0,
         "stage_label": STAGE_LABEL[loop_repo.current_stage(USER_ID)],
         "has_doctor_plan": plan is not None,
-        "actions": actions,
+        "actions": [
+            {
+                "id": action["id"],
+                "text": action["text"],
+                "origin": action["origin"],
+                "done": action["id"] in done_today,
+            }
+            for action in actions
+        ],
         "feelings_today": [
             FEELING_LABEL.get(f["feeling"], f["feeling"]) for f in feelings_today
         ],
@@ -498,14 +580,29 @@ def child_today() -> dict[str, Any]:
 
 
 class ActionDone(BaseModel):
-    action_text: str = Field(min_length=1, max_length=200)
+    action_id: str = Field(
+        min_length=3,
+        max_length=120,
+        pattern=r"^(doctor:[0-9]+:[0-9]+|family:[0-9]+|default:[a-z0-9-]+)$",
+    )
     autonomy: Literal["self", "prompted", "invited", "negotiated"] = "self"
 
 
-@router.post("/child/actions/complete", status_code=201)
+@router.post("/child/actions/complete")
 def complete_action(payload: ActionDone) -> dict[str, Any]:
-    plan = loop_repo.latest_doctor_plan(USER_ID)
-    loop_repo.log_action(
-        USER_ID, plan["id"] if plan else None, payload.action_text, payload.autonomy
+    today = _today()
+    _plan, actions = _child_action_definitions(today)
+    action = next((item for item in actions if item["id"] == payload.action_id), None)
+    if action is None:
+        raise HTTPException(status_code=404, detail="Action is not available today")
+    result = loop_repo.log_action(
+        USER_ID,
+        action["plan_id"],
+        action["family_plan_item_id"],
+        action["id"],
+        action["origin"],
+        action["text"],
+        payload.autonomy,
+        today.isoformat(),
     )
-    return {"ok": True}
+    return {"ok": True, **result, "action_id": action["id"]}

@@ -675,7 +675,7 @@ interface ChildToday {
   break_count_today: number;
   stage_label: string;
   has_doctor_plan: boolean;
-  actions: { text: string; origin: "doctor" | "family" | "default"; done: boolean }[];
+  actions: { id: string; text: string; origin: "doctor" | "family" | "default"; done: boolean }[];
   feelings_today: string[];
 }
 
@@ -697,6 +697,7 @@ export function ChildTodayPage() {
   const [today, setToday] = useState<ChildToday | null>(null);
   const [cheer, setCheer] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     try {
@@ -709,10 +710,17 @@ export function ChildTodayPage() {
 
   useEffect(() => { void reload(); }, [reload]);
 
-  const complete = async (text: string) => {
-    await api("/loop/child/actions/complete", { method: "POST", body: JSON.stringify({ action_text: text, autonomy: "self" }) });
-    setCheer(`真棒！「${text}」完成啦，是你自己想到要做的！`);
-    await reload();
+  const complete = async (action: ChildToday["actions"][number]) => {
+    setBusyActionId(action.id);
+    try {
+      await api("/loop/child/actions/complete", { method: "POST", body: JSON.stringify({ action_id: action.id, autonomy: "self" }) });
+      setCheer(`真棒！「${action.text}」完成啦，是你自己想到要做的！`);
+      await reload();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "记录失败");
+    } finally {
+      setBusyActionId(null);
+    }
   };
 
   const express = async (feeling: string) => {
@@ -751,7 +759,7 @@ export function ChildTodayPage() {
               </div>
               <Stack gap="s">
                 {today.actions.map((action) => (
-                  <Card key={action.text}>
+                  <Card key={action.id}>
                     <CardContent>
                       <Inline gap="m" align="center">
                         <Icon name={action.done ? "check-circle" : "plus-circle"} size="m" />
@@ -766,7 +774,7 @@ export function ChildTodayPage() {
                         {action.done ? (
                           <Badge size="sm" tone="positive">今天完成了</Badge>
                         ) : (
-                          <Button size="sm" onClick={() => void complete(action.text)}>我做到了</Button>
+                          <Button size="sm" disabled={busyActionId !== null} onClick={() => void complete(action)}>我做到了</Button>
                         )}
                       </Inline>
                     </CardContent>

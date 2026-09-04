@@ -436,23 +436,53 @@ def archive_family_plan_item(user_id: int, item_id: int) -> bool:
 def log_action(
     user_id: int,
     plan_id: int | None,
+    family_plan_item_id: int | None,
+    action_id: str,
+    origin: str,
     action_text: str,
     autonomy: str,
-) -> int:
+    completion_date: str,
+) -> dict[str, Any]:
+    completed_at = _now()
     with db.connection() as database:
         cursor = database.execute(
             """
-            INSERT INTO action_log (user_id, plan_id, action_text, completed_at, autonomy)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT OR IGNORE INTO action_log
+                (user_id, plan_id, family_plan_item_id, action_id, origin,
+                 action_text, completed_at, completion_date, autonomy)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (user_id, plan_id, action_text, _now(), autonomy),
+            (
+                user_id,
+                plan_id,
+                family_plan_item_id,
+                action_id,
+                origin,
+                action_text,
+                completed_at,
+                completion_date,
+                autonomy,
+            ),
         )
         database.commit()
-        return int(cursor.lastrowid)
+        if cursor.rowcount == 1:
+            return {"id": int(cursor.lastrowid), "created": True}
+        row = database.execute(
+            """
+            SELECT id FROM action_log
+            WHERE user_id = ? AND action_id = ? AND completion_date = ?
+            """,
+            (user_id, action_id, completion_date),
+        ).fetchone()
+    return {"id": int(row["id"]) if row else None, "created": False}
 
 
 def list_actions(user_id: int, since: str | None = None) -> list[dict[str, Any]]:
-    sql = "SELECT id, plan_id, action_text, completed_at, autonomy FROM action_log WHERE user_id = ?"
+    sql = """
+        SELECT id, plan_id, family_plan_item_id, action_id, origin,
+               action_text, completed_at, completion_date, autonomy
+        FROM action_log WHERE user_id = ?
+    """
     params: list[Any] = [user_id]
     if since:
         sql += " AND completed_at >= ?"
