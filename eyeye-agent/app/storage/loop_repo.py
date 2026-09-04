@@ -392,6 +392,44 @@ def current_stage(user_id: int) -> str:
     return plan["stage"] if plan else "prevention"
 
 
+# ---------------------------------------------------------------- 家庭行动计划
+
+
+def create_family_plan_item(user_id: int, title: str, cadence: str) -> dict[str, Any]:
+    with db.connection() as database:
+        cursor = database.execute(
+            """
+            INSERT INTO family_plan_items (user_id, title, cadence, active, created_at)
+            VALUES (?, ?, ?, 1, ?)
+            """,
+            (user_id, title, cadence, _now()),
+        )
+        database.commit()
+        item_id = int(cursor.lastrowid)
+    return {"id": item_id, "title": title, "cadence": cadence, "active": 1}
+
+
+def list_family_plan_items(user_id: int, active_only: bool = True) -> list[dict[str, Any]]:
+    sql = "SELECT id, title, cadence, active, created_at FROM family_plan_items WHERE user_id = ?"
+    params: list[Any] = [user_id]
+    if active_only:
+        sql += " AND active = 1"
+    sql += " ORDER BY created_at"
+    with db.connection() as database:
+        rows = database.execute(sql, params).fetchall()
+    return [_row(row) for row in rows]
+
+
+def archive_family_plan_item(user_id: int, item_id: int) -> bool:
+    with db.connection() as database:
+        cursor = database.execute(
+            "UPDATE family_plan_items SET active = 0 WHERE id = ? AND user_id = ?",
+            (item_id, user_id),
+        )
+        database.commit()
+    return cursor.rowcount > 0
+
+
 # ---------------------------------------------------------------- 行动记录
 
 

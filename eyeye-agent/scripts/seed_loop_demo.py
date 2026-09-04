@@ -18,6 +18,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from app.core import detect  # noqa: E402
 from app.datasources.base import EyeUsageEvent  # noqa: E402
 from app.datasources.hospital_adapter import get_adapter as hospital  # noqa: E402
 from app.datasources.mock_source import MockSource  # noqa: E402
@@ -117,7 +118,13 @@ def seed_hospital() -> None:
 
 
 def seed_candidate_events() -> None:
-    """从摄像头数据的演示模式生成候选事件（真实链路由聚合服务产出）。"""
+    """铺一条历史已确认事件，再由真实检测器产出待确认候选。
+
+    待确认候选不再手工编造：detect.scan 扫描上面铺好的摄像头分钟数据
+    （其中演示了「下午写作业眨眼偏多」的模式），与生产走同一条路径。
+    历史已确认事件保留手工铺设（窗口放在检测窗之外），用于家长确认
+    新候选后满足 R001 的 min_confirmed_events=2 演示链路。
+    """
     with db.connection() as database:
         database.execute("DELETE FROM candidate_events WHERE user_id = ?", (USER_ID,))
         database.commit()
@@ -125,23 +132,24 @@ def seed_candidate_events() -> None:
     loop_repo.add_candidate_event(
         USER_ID,
         kind="frequent_blink",
-        window_start=(today - timedelta(days=9)).isoformat(),
-        window_end=(today - timedelta(days=7)).isoformat(),
+        window_start=(today - timedelta(days=13)).isoformat(),
+        window_end=(today - timedelta(days=11)).isoformat(),
         observed_days=3,
         covered_min=210,
         summary="连续 3 个有效观察日下午时段眨眼频率高于本人基线",
         status="confirmed",
     )
-    loop_repo.add_candidate_event(
-        USER_ID,
-        kind="frequent_blink",
-        window_start=(today - timedelta(days=3)).isoformat(),
-        window_end=(today - timedelta(days=1)).isoformat(),
-        observed_days=3,
-        covered_min=185,
-        summary="近 3 个有效观察日写作业时段再次出现眨眼频率偏高",
-        status="pending",
-    )
+    created = detect.scan(USER_ID)
+    if not created:
+        print("  warning: detect.scan produced no pending candidate from seeded data")
+
+
+def seed_family_plan() -> None:
+    with db.connection() as database:
+        database.execute("DELETE FROM family_plan_items WHERE user_id = ?", (USER_ID,))
+        database.commit()
+    loop_repo.create_family_plan_item(USER_ID, "放学后出门活动 30 分钟", "daily")
+    loop_repo.create_family_plan_item(USER_ID, "全家去公园远眺", "weekend")
 
 
 def seed_concern() -> None:
@@ -174,6 +182,7 @@ def main() -> None:
     seed_watch(start, end)
     seed_hospital()
     seed_candidate_events()
+    seed_family_plan()
     seed_concern()
     print("Seeded main-loop demo data:")
     print(f"  screen sessions + camera minutes over {DAYS} days")

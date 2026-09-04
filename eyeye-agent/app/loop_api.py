@@ -13,7 +13,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app.core import rules
+from app.core import detect, rules
 from app.core.coverage import coverage_summary
 from app.storage import loop_repo, repository
 from app.tools.query_behavior_stats import query_behavior_stats
@@ -58,7 +58,8 @@ def parent_overview() -> dict[str, Any]:
     usage = query_usage_data(USER_ID, start.isoformat(), end.isoformat())
     behavior = query_behavior_stats(USER_ID, start.isoformat(), end.isoformat())
 
-    # 触发规则评估（幂等）：提示只可能在这里由固定规则产生
+    # 先跑候选事件检测（真实摄像头数据 → 待家长确认），再跑规则评估；均幂等
+    detect.scan(USER_ID)
     rules.evaluate(USER_ID)
 
     pending_events = loop_repo.list_candidate_events(USER_ID, status="pending")
@@ -104,6 +105,12 @@ def parent_overview() -> dict[str, Any]:
     if autonomy_total > 0:
         changes.append(
             f"本周完成护眼行动 {autonomy_total} 次，其中自主完成 {autonomy['self']} 次。"
+        )
+    family_items = loop_repo.list_family_plan_items(USER_ID)
+    if family_items:
+        family_done = _family_completions(family_items, since=week_start_iso)
+        changes.append(
+            f"家庭行动计划共 {len(family_items)} 项，本周完成 {sum(family_done.values())} 次。"
         )
     outdoor = repository.query_events(
         USER_ID, start, end, source="watch_mock", event_type="outdoor_session"
@@ -202,6 +209,57 @@ def check_prompts() -> dict[str, Any]:
 def ack_prompt(prompt_id: int) -> dict[str, Any]:
     if not loop_repo.acknowledge_check_prompt(USER_ID, prompt_id):
         raise HTTPException(status_code=404, detail="Prompt not found")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- 家庭行动计划
+
+
+def _family_completions(
+    items: list[dict[str, Any]], since: str
+) -> dict[int, int]:
+    """{item_id: 本周完成次数}，按行动文本与计划项标题匹配。"""
+    done: dict[str, int] = {}
+    for row in loop_repo.list_actions(USER_ID, since=since):
+        done[row["action_text"]] = done.get(row["action_text"], 0) + 1
+    return {item["id"]: done.get(item["title"], 0) for item in items}
+
+
+CADENCE_LABEL = {"daily": "每天", "weekend": "周末"}
+
+
+@router.get("/family-plan")
+def family_plan() -> dict[str, Any]:
+    start, _end = _week_range()
+    week_start_iso = datetime.combine(start, time.min).astimezone().isoformat()
+    items = loop_repo.list_family_plan_items(USER_ID)
+    completions = _family_completions(items, since=week_start_iso)
+    return {
+        "items": [
+            {
+                **item,
+                "cadence_label": CADENCE_LABEL[item["cadence"]],
+                "completed_this_week": completions[item["id"]],
+            }
+            for item in items
+        ]
+    }
+
+
+class FamilyPlanItemIn(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    cadence: Literal["daily", "weekend"] = "daily"
+
+
+@router.post("/family-plan", status_code=201)
+def create_family_plan_item(payload: FamilyPlanItemIn) -> dict[str, Any]:
+    return loop_repo.create_family_plan_item(USER_ID, payload.title.strip(), payload.cadence)
+
+
+@router.post("/family-plan/{item_id}/archive")
+def archive_family_plan_item(item_id: int) -> dict[str, Any]:
+    if not loop_repo.archive_family_plan_item(USER_ID, item_id):
+        raise HTTPException(status_code=404, detail="Plan item not found")
     return {"ok": True}
 
 
@@ -388,14 +446,27 @@ def child_today() -> dict[str, Any]:
     done_today = {row["action_text"] for row in loop_repo.list_actions(USER_ID, since=today_start)}
     feelings_today = loop_repo.list_feelings(USER_ID, since=today_start)
 
-    actions = []
+    actions: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def _add(text: str, origin: str) -> None:
+        if text not in seen:
+            seen.add(text)
+            actions.append({"text": text, "origin": origin, "done": text in done_today})
+
     if plan:
         for item in plan["child_actions"]:
-            actions.append({"text": item["text"], "done": item["text"] in done_today})
-    # 没有医生计划时给通用的基础行动（阶段一常规预防的默认离屏行动）
+            _add(item["text"], "doctor")
+    # 家庭行动计划与医生行动并列；weekend 项只在周六周日出现
+    is_weekend = today.weekday() >= 5
+    for item in loop_repo.list_family_plan_items(USER_ID):
+        if item["cadence"] == "weekend" and not is_weekend:
+            continue
+        _add(item["title"], "family")
+    # 没有任何计划时给通用的基础行动（阶段一常规预防的默认离屏行动）
     if not actions:
         for text in ["起来望远 1 分钟", "出门活动一会儿", "调整一下坐姿"]:
-            actions.append({"text": text, "done": text in done_today})
+            _add(text, "default")
 
     return {
         "screen_min_today": usage.get("total_screen_min", 0) if usage.get("found") else 0,

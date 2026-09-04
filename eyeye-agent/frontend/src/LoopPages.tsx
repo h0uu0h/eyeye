@@ -94,6 +94,10 @@ interface CheckPrompt {
 interface ConcernDetail extends Concern {
   timeline: { happened_at: string; kind: string; content: string }[];
 }
+interface FamilyPlanItem {
+  id: number; title: string; cadence: "daily" | "weekend";
+  cadence_label: string; completed_this_week: number;
+}
 
 const CONCERN_STATUS: Record<string, { label: string; tone: "info" | "notice" | "neutral" }> = {
   observing: { label: "观察中", tone: "info" },
@@ -121,6 +125,9 @@ export function ParentHomePage() {
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
   const [creating, setCreating] = useState(false);
+  const [familyItems, setFamilyItems] = useState<FamilyPlanItem[]>([]);
+  const [planTitle, setPlanTitle] = useState("");
+  const [planCadence, setPlanCadence] = useState<"daily" | "weekend">("daily");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -128,13 +135,15 @@ export function ParentHomePage() {
     try {
       // overview 会先跑规则评估，其余两个请求必须等它完成再取
       const o = await api<Overview>("/loop/overview");
-      const [e, p] = await Promise.all([
+      const [e, p, f] = await Promise.all([
         api<{ events: CandidateEvent[] }>("/loop/candidate-events"),
         api<{ prompts: CheckPrompt[] }>("/loop/check-prompts"),
+        api<{ items: FamilyPlanItem[] }>("/loop/family-plan"),
       ]);
       setOverview(o);
       setEvents(e.events);
       setPrompts(p.prompts);
+      setFamilyItems(f.items);
       setError(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "读取失败");
@@ -281,6 +290,52 @@ export function ParentHomePage() {
                 </AutoGrid>
               </section>
             ) : null}
+
+            <section className="eyeye-section">
+              <div className="eyeye-section__heading">
+                <div>
+                  <Text as="h2" variant="heading-xs" weight="semibold">家庭行动计划</Text>
+                  <Text as="p" variant="text-s" tone="secondary">
+                    和孩子商量后定几件护眼小事；会出现在孩子的「今天可以做的事」里，不需要医生确认。
+                  </Text>
+                </div>
+                <Badge size="sm" tone={familyItems.length ? "info" : "neutral"}>{familyItems.length} 项</Badge>
+              </div>
+              <Stack gap="s">
+                {familyItems.map((item) => (
+                  <Card key={item.id}>
+                    <CardContent>
+                      <Inline gap="m" align="center">
+                        <Badge size="sm" tone="info">{item.cadence_label}</Badge>
+                        <Text as="span" variant="text-s" weight="semibold">{item.title}</Text>
+                        <Text as="span" variant="text-xs" tone="tertiary">本周完成 {item.completed_this_week} 次</Text>
+                        <Button size="sm" variant="secondary" disabled={busy} onClick={() => act(() => api(`/loop/family-plan/${item.id}/archive`, { method: "POST" }))}>
+                          停用
+                        </Button>
+                      </Inline>
+                    </CardContent>
+                  </Card>
+                ))}
+                <Card>
+                  <CardContent>
+                    <Inline gap="s" align="center">
+                      <Input size="sm" placeholder="例如：放学后出门活动 30 分钟" value={planTitle} onChange={(event) => setPlanTitle(event.target.value)} />
+                      <SegmentedControl
+                        size="sm"
+                        label="频率"
+                        options={[{ value: "daily", label: "每天" }, { value: "weekend", label: "周末" }]}
+                        value={planCadence}
+                        onChange={setPlanCadence}
+                      />
+                      <Button size="sm" disabled={busy || planTitle.trim().length === 0} onClick={() => act(async () => {
+                        await api("/loop/family-plan", { method: "POST", body: JSON.stringify({ title: planTitle.trim(), cadence: planCadence }) });
+                        setPlanTitle("");
+                      })}>添加</Button>
+                    </Inline>
+                  </CardContent>
+                </Card>
+              </Stack>
+            </section>
 
             <section className="eyeye-section">
               <div className="eyeye-section__heading">
@@ -620,9 +675,15 @@ interface ChildToday {
   break_count_today: number;
   stage_label: string;
   has_doctor_plan: boolean;
-  actions: { text: string; done: boolean }[];
+  actions: { text: string; origin: "doctor" | "family" | "default"; done: boolean }[];
   feelings_today: string[];
 }
+
+const ACTION_ORIGIN: Record<string, { label: string; tone: "info" | "notice" } | null> = {
+  doctor: { label: "医生的任务", tone: "notice" },
+  family: { label: "家庭计划", tone: "info" },
+  default: null,
+};
 
 const FEELINGS: { value: string; label: string; icon: string }[] = [
   { value: "fine", label: "眼睛舒服", icon: "sun" },
@@ -697,6 +758,11 @@ export function ChildTodayPage() {
                         <Text as="span" variant="text-m" weight={action.done ? "regular" : "semibold"}>
                           {action.text}
                         </Text>
+                        {ACTION_ORIGIN[action.origin] ? (
+                          <Badge size="sm" tone={ACTION_ORIGIN[action.origin]!.tone}>
+                            {ACTION_ORIGIN[action.origin]!.label}
+                          </Badge>
+                        ) : null}
                         {action.done ? (
                           <Badge size="sm" tone="positive">今天完成了</Badge>
                         ) : (

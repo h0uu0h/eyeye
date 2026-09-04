@@ -189,6 +189,17 @@ CREATE TABLE IF NOT EXISTS action_log (
     completed_at TEXT NOT NULL,
     autonomy TEXT NOT NULL CHECK(autonomy IN ('self','prompted','invited','negotiated'))
 );
+
+-- 家庭行动计划：家长自行制定的亲子护眼行为（户外等），与医生计划并行，
+-- 不需要医生确认；儿童端与医生计划行动合并展示，完成同样写 action_log。
+CREATE TABLE IF NOT EXISTS family_plan_items (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    title TEXT NOT NULL,
+    cadence TEXT NOT NULL DEFAULT 'daily' CHECK(cadence IN ('daily','weekend')),
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
 """
 
 
