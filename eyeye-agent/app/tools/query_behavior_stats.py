@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import date, datetime
 from typing import Any
 
+from app import config
 from app.storage import repository
 
 
@@ -16,10 +17,10 @@ def query_behavior_stats(user_id: int, start_date: str, end_date: str) -> dict[s
     end = date.fromisoformat(end_date)
 
     minutes = repository.query_events(
-        user_id, start, end, source="camera", event_type="camera_minute"
+        user_id, start, end, source=config.CAMERA_SOURCE, event_type="camera_minute"
     )
     breaks = repository.query_events(
-        user_id, start, end, source="camera", event_type="screen_break"
+        user_id, start, end, source=config.CAMERA_SOURCE, event_type="screen_break"
     )
     if not minutes and not breaks:
         return {

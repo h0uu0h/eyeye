@@ -18,6 +18,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from app import config  # noqa: E402
 from app.core import detect  # noqa: E402
 from app.datasources.base import EyeUsageEvent  # noqa: E402
 from app.datasources.hospital_adapter import get_adapter as hospital  # noqa: E402
@@ -27,6 +28,16 @@ from app.storage import db, loop_repo, repository  # noqa: E402
 
 USER_ID = 1
 DAYS = 30
+DEMO_DATA_DIR = PROJECT_ROOT / "data" / "demo"
+DEMO_DATABASE_PATH = DEMO_DATA_DIR / "eyeye-demo.sqlite3"
+DEMO_CAMERA_SOURCE = "camera_mock"
+
+
+def configure_demo_storage() -> None:
+    """Keep generated fixtures physically and logically separate from live data."""
+    config.DATA_DIR = DEMO_DATA_DIR
+    config.DATABASE_PATH = DEMO_DATABASE_PATH
+    config.CAMERA_SOURCE = DEMO_CAMERA_SOURCE
 
 
 def seed_screen_sessions(start: date, end: date) -> None:
@@ -57,7 +68,7 @@ def seed_camera_minutes(start: date, end: date) -> None:
                 blink = rng.randint(26, 34)
             events.append(
                 EyeUsageEvent(
-                    source="camera",
+                    source=DEMO_CAMERA_SOURCE,
                     event_type="camera_minute",
                     started_at=cursor,
                     ended_at=cursor + timedelta(minutes=1),
@@ -75,14 +86,14 @@ def seed_camera_minutes(start: date, end: date) -> None:
             break_at = started + (ended - started) / 2
             events.append(
                 EyeUsageEvent(
-                    source="camera",
+                    source=DEMO_CAMERA_SOURCE,
                     event_type="screen_break",
                     started_at=break_at,
                     ended_at=break_at + timedelta(seconds=rng.randint(40, 200)),
                     meta={"duration_s": rng.randint(40, 200)},
                 )
             )
-    repository.replace_events(USER_ID, "camera", start, end, events)
+    repository.replace_events(USER_ID, DEMO_CAMERA_SOURCE, start, end, events)
 
 
 def seed_watch(start: date, end: date) -> None:
@@ -139,7 +150,7 @@ def seed_candidate_events() -> None:
         summary="连续 3 个有效观察日下午时段眨眼频率高于本人基线",
         status="confirmed",
     )
-    created = detect.scan(USER_ID)
+    created = detect.scan(USER_ID, source=DEMO_CAMERA_SOURCE)
     if not created:
         print("  warning: detect.scan produced no pending candidate from seeded data")
 
@@ -173,6 +184,7 @@ def seed_concern() -> None:
 
 
 def main() -> None:
+    configure_demo_storage()
     end = date.today()
     start = end - timedelta(days=DAYS - 1)
     repository.initialize_database()
@@ -185,6 +197,7 @@ def main() -> None:
     seed_family_plan()
     seed_concern()
     print("Seeded main-loop demo data:")
+    print(f"  database: {DEMO_DATABASE_PATH}")
     print(f"  screen sessions + camera minutes over {DAYS} days")
     print(f"  outdoor(watch_mock): {len(repository.query_events(USER_ID, start, end, source='watch_mock'))} events")
     print(f"  medical records: {len(loop_repo.list_medical_records(USER_ID))}")

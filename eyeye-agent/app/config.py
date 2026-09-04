@@ -15,14 +15,28 @@ if sys.version_info < (3, 11):
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = PROJECT_ROOT / ".env"
-DATA_DIR = PROJECT_ROOT / "data"
-DATABASE_PATH = DATA_DIR / "eyeye.sqlite3"
+load_dotenv(ENV_FILE)
+
+
+def _project_path(name: str, default: Path) -> Path:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    path = Path(raw).expanduser()
+    return (PROJECT_ROOT / path).resolve() if not path.is_absolute() else path.resolve()
+
+
+DEFAULT_DATA_DIR = PROJECT_ROOT / "data"
+DEFAULT_DATABASE_PATH = DEFAULT_DATA_DIR / "eyeye.sqlite3"
+DATA_DIR = _project_path("EYEYE_DATA_DIR", DEFAULT_DATA_DIR)
+DATABASE_PATH = _project_path("EYEYE_DATABASE_PATH", DATA_DIR / "eyeye.sqlite3")
+CAMERA_SOURCE = os.getenv("EYEYE_CAMERA_SOURCE", "camera").strip() or "camera"
+if CAMERA_SOURCE not in {"camera", "camera_mock"}:
+    raise RuntimeError("EYEYE_CAMERA_SOURCE must be 'camera' or 'camera_mock'")
 AGENT_LOG_DIR = DATA_DIR / "agent_logs"
 SESSION_ROOT = DATA_DIR / "sessions"
 CORPUS_DIR = PROJECT_ROOT / "app" / "knowledge" / "corpus"
 CORDIS_PATH = PROJECT_ROOT / "cordis.yml"
-
-load_dotenv(ENV_FILE)
 
 
 def _required(name: str) -> str:

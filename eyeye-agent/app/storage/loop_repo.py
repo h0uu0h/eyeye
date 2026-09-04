@@ -97,11 +97,11 @@ def add_candidate_event(
     covered_min: int,
     summary: str,
     status: str = "pending",
-) -> int:
+) -> int | None:
     with db.connection() as database:
         cursor = database.execute(
             """
-            INSERT INTO candidate_events
+            INSERT OR IGNORE INTO candidate_events
                 (user_id, kind, window_start, window_end, observed_days, covered_min,
                  summary, status, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -109,7 +109,7 @@ def add_candidate_event(
             (user_id, kind, window_start, window_end, observed_days, covered_min, summary, status, _now()),
         )
         database.commit()
-        return int(cursor.lastrowid)
+        return int(cursor.lastrowid) if cursor.rowcount == 1 else None
 
 
 def list_candidate_events(user_id: int, status: str | None = None) -> list[dict[str, Any]]:

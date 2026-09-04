@@ -16,6 +16,7 @@ import statistics
 from datetime import date, timedelta
 from typing import Any
 
+from app import config
 from app.core.coverage import PRESENCE_THRESHOLD
 from app.storage import loop_repo, repository
 
@@ -30,13 +31,14 @@ ANOMALY_MINUTES_PER_DAY = 15
 MIN_ANOMALY_DAYS = 3
 
 
-def scan(user_id: int) -> list[dict[str, Any]]:
+def scan(user_id: int, source: str | None = None) -> list[dict[str, Any]]:
     """扫描最近 WINDOW_DAYS 天的摄像头数据，生成待家长确认的候选事件。
 
     幂等：同类候选已有 pending 时不重复生成；同一观察窗口只生成一次
     （以已有事件的 window_end 判断，处理过的窗口不再触发）。
     Returns the list of candidate events created by this call.
     """
+    camera_source = source or config.CAMERA_SOURCE
     end = date.today()
     start = end - timedelta(days=WINDOW_DAYS - 1)
 
@@ -49,7 +51,7 @@ def scan(user_id: int) -> list[dict[str, Any]]:
             return []
 
     minutes = repository.query_events(
-        user_id, start, end, source="camera", event_type="camera_minute"
+        user_id, start, end, source=camera_source, event_type="camera_minute"
     )
     valid = [
         row
@@ -96,6 +98,9 @@ def scan(user_id: int) -> list[dict[str, Any]]:
         summary=summary,
         status="pending",
     )
+    if event_id is None:
+        # Another scan committed the same observation window first.
+        return []
     return [
         {
             "id": event_id,

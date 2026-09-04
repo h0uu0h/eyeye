@@ -55,6 +55,16 @@ seed 脚本的待确认候选也走这条真实检测路径，不再手工编造
 python scripts/seed_loop_demo.py
 ```
 
+该命令只写入 `data/demo/eyeye-demo.sqlite3`，摄像头演示事件使用
+`camera_mock` 来源，不会删除或混入正式库的真实摄像头数据。要打开这份演示库：
+
+```bash
+EYEYE_DATA_DIR=data/demo \
+EYEYE_DATABASE_PATH=data/demo/eyeye-demo.sqlite3 \
+EYEYE_CAMERA_SOURCE=camera_mock \
+bun --cwd desktop run dev
+```
+
 角色切换只改变信息架构和表达粒度，不改变医疗边界、证据标准或本地数据隔离方式。
 
 ## 首次安装后端环境

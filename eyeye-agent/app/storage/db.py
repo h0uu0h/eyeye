@@ -219,4 +219,28 @@ def connection() -> Iterator[sqlite3.Connection]:
 def initialize() -> None:
     with connection() as database:
         database.executescript(SCHEMA)
+        # Older builds could race while scanning from multiple overview requests.
+        # Collapse duplicate windows before enforcing the invariant in SQLite.
+        database.execute(
+            """
+            DELETE FROM candidate_events
+            WHERE id IN (
+                SELECT id FROM (
+                    SELECT id,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY user_id, kind, window_start, window_end
+                               ORDER BY CASE WHEN status = 'pending' THEN 1 ELSE 0 END, id DESC
+                           ) AS duplicate_rank
+                    FROM candidate_events
+                )
+                WHERE duplicate_rank > 1
+            )
+            """
+        )
+        database.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_candidate_events_unique_window
+            ON candidate_events(user_id, kind, window_start, window_end)
+            """
+        )
         database.commit()

@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from app import config
 from app.storage import repository
 
 PRESENCE_THRESHOLD = 0.5
@@ -23,7 +24,7 @@ LOW_COVERAGE_RATE = 0.2
 def daily_coverage(user_id: int, start: date, end: date) -> dict[str, dict[str, Any]]:
     """Return {date: {covered_min, screen_min, coverage_rate, low_coverage}}."""
     minutes = repository.query_events(
-        user_id, start, end, source="camera", event_type="camera_minute"
+        user_id, start, end, source=config.CAMERA_SOURCE, event_type="camera_minute"
     )
     covered: dict[str, int] = {}
     for row in minutes:
