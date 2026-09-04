@@ -1,6 +1,6 @@
 # EyeEye 护眼 Agent · DeepSeek Harness 桌面版
 
-EyeEye 现在以 macOS 桌面 App 作为产品入口。App 启动时会在本机自动拉起 FastAPI 与 DeepSeek Harness，关闭 App 时一并停止；四个本地业务工具通过 stdio MCP 接入，模型只能查询聚合数据和证据语料，不能直接访问 SQLite、文件系统或采集进程。
+EyeEye 现在以 macOS 桌面 App 作为产品入口。App 启动时会在本机自动拉起 FastAPI、DeepSeek Harness 与摄像头行为采集，关闭 App 时先落盘采集事件再停止整个进程树；四个本地业务工具通过 stdio MCP 接入，模型只能查询聚合数据和证据语料，不能直接访问 SQLite、文件系统或采集进程。
 
 ## 运行要求
 
@@ -27,7 +27,7 @@ bun run dev
 bun run pack:local
 ```
 
-产物位于 `desktop/dist/mac-arm64/EyeEye.app`。当前是本机开发包，会使用 `~/eyeye/eyeye-agent` 中的 `.env`、`.venv`、数据和静态前端，不是可复制到其他电脑直接运行的签名安装包。后端日志写入 `~/Library/Logs/EyeEye/eyeye-backend.log`。
+产物位于 `desktop/dist/mac-arm64/EyeEye.app`。当前是本机开发包，会使用 `~/eyeye/eyeye-agent` 中的 `.env`、`.venv`、数据和静态前端，不是可复制到其他电脑直接运行的签名安装包。后端日志写入 `~/Library/Logs/EyeEye/eyeye-backend.log`，摄像头采集日志写入 `~/Library/Logs/EyeEye/eyeye-camera.log`。缺少视觉依赖或系统权限时不会阻止主界面启动，「眼部与行为数据」页面会显示当前采集状态和处理方式。调试时可设置 `EYEYE_CAMERA_DISABLED=1` 关闭自动采集。
 
 ## 三端产品壳与主闭环
 
@@ -141,7 +141,7 @@ class NewSource(DataSource):
 
 ## 真实数据采集（Phase 1.5）
 
-Phase 1 的 mock 之外，现在有两个真实数据源，均为长驻脚本、幂等落库（按天替换本源事件），采集期间 agent 即可查询到最新数据：
+Phase 1 的 mock 之外，现在有两个真实数据源。摄像头采集由桌面 App 自动管理，也可使用下方脚本单独调试；采集事件按来源和分钟桶幂等更新，不会覆盖当天较早运行的数据。Mac 屏幕使用采集仍由独立脚本启动。
 
 ### Mac 屏幕使用（mac_tracker）
 

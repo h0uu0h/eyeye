@@ -13,6 +13,8 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from app import config
+from app.core import camera_status as camera_runtime
 from app.core import detect, rules
 from app.core.coverage import coverage_summary
 from app.storage import loop_repo, repository
@@ -45,6 +47,21 @@ def _today() -> date:
 def _week_range() -> tuple[date, date]:
     end = _today()
     return end - timedelta(days=6), end
+
+
+# ---------------------------------------------------------------- 采集状态
+
+
+@router.get("/camera-status")
+def camera_status() -> dict[str, Any]:
+    status = camera_runtime.read_status()
+    return {
+        **status,
+        "source": config.CAMERA_SOURCE,
+        "last_event_at": repository.latest_event_at(
+            USER_ID, config.CAMERA_SOURCE, "camera_minute"
+        ),
+    }
 
 
 # ---------------------------------------------------------------- 家长端

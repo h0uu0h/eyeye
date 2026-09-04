@@ -305,6 +305,42 @@ def replace_events(
     return len(normalized)
 
 
+def upsert_events(user_id: int, source: str, events: Iterable[EyeUsageEvent]) -> int:
+    """Insert live source buckets without deleting data from earlier collector runs."""
+    normalized = list(events)
+    if any(event.source != source for event in normalized):
+        raise ValueError("all events must match the selected source")
+    if not normalized:
+        return 0
+
+    with db.connection() as database:
+        database.executemany(
+            """
+            INSERT INTO eye_usage_events
+                (user_id, source, event_type, started_at, ended_at, app_name, meta)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, source, event_type, started_at) DO UPDATE SET
+                ended_at = excluded.ended_at,
+                app_name = excluded.app_name,
+                meta = excluded.meta
+            """,
+            [
+                (
+                    user_id,
+                    event.source,
+                    event.event_type,
+                    event.started_at.isoformat(),
+                    event.ended_at.isoformat(),
+                    event.app_name,
+                    json.dumps(event.meta, ensure_ascii=False),
+                )
+                for event in normalized
+            ],
+        )
+        database.commit()
+    return len(normalized)
+
+
 def rebuild_daily_summaries(user_id: int, start_date: date, end_date: date) -> int:
     with db.connection() as database:
         rows = database.execute(
@@ -441,6 +477,21 @@ def count_events(user_id: int, source: str, day: date) -> int:
             (user_id, source, day.isoformat()),
         ).fetchone()
     return int(row["n"])
+
+
+def latest_event_at(user_id: int, source: str, event_type: str) -> str | None:
+    with db.connection() as database:
+        row = database.execute(
+            """
+            SELECT ended_at
+            FROM eye_usage_events
+            WHERE user_id = ? AND source = ? AND event_type = ?
+            ORDER BY ended_at DESC
+            LIMIT 1
+            """,
+            (user_id, source, event_type),
+        ).fetchone()
+    return str(row["ended_at"]) if row else None
 
 
 def get_user(user_id: int) -> dict[str, Any] | None:

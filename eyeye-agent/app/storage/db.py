@@ -243,4 +243,22 @@ def initialize() -> None:
             ON candidate_events(user_id, kind, window_start, window_end)
             """
         )
+        # Live collectors update the current partial event repeatedly. Preserve
+        # earlier runs and upsert the same source bucket instead of replacing a day.
+        database.execute(
+            """
+            DELETE FROM eye_usage_events
+            WHERE id NOT IN (
+                SELECT MAX(id)
+                FROM eye_usage_events
+                GROUP BY user_id, source, event_type, started_at
+            )
+            """
+        )
+        database.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_eye_usage_unique_source_bucket
+            ON eye_usage_events(user_id, source, event_type, started_at)
+            """
+        )
         database.commit()

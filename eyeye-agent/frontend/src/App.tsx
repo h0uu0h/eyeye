@@ -93,6 +93,31 @@ interface DashboardData {
   behavior: BehaviorData;
 }
 
+interface CameraStatus {
+  state: "blocked" | "calibrating" | "collecting" | "demo" | "error" | "not_started" | "stale" | "starting" | "stopped" | "unavailable";
+  message: string;
+  updated_at: string | null;
+  last_event_at: string | null;
+  source: "camera" | "camera_mock";
+}
+
+const CAMERA_STATE: Record<CameraStatus["state"], {
+  label: string;
+  tone: "info" | "neutral" | "notice" | "positive";
+  severity: "error" | "info" | "success" | "warning";
+}> = {
+  blocked: { label: "需要处理", tone: "notice", severity: "error" },
+  calibrating: { label: "校准中", tone: "notice", severity: "warning" },
+  collecting: { label: "采集中", tone: "positive", severity: "success" },
+  demo: { label: "演示数据", tone: "info", severity: "info" },
+  error: { label: "采集异常", tone: "notice", severity: "error" },
+  not_started: { label: "未启动", tone: "neutral", severity: "info" },
+  stale: { label: "状态中断", tone: "notice", severity: "warning" },
+  starting: { label: "启动中", tone: "info", severity: "info" },
+  stopped: { label: "已停止", tone: "neutral", severity: "info" },
+  unavailable: { label: "依赖缺失", tone: "notice", severity: "error" },
+};
+
 function readAudience(): Audience {
   const value = window.localStorage.getItem("eyeye-audience");
   return value === "doctor" || value === "child" || value === "parent" ? value : "parent";
@@ -249,12 +274,34 @@ function minutes(value: number | undefined | null): string {
 
 function DataOverviewPage({ audience }: { audience: Audience }) {
   const [days, setDays] = useState<"7" | "14" | "30">("14");
+  const [cameraStatus, setCameraStatus] = useState<CameraStatus | null>(null);
   const { data, loading, error } = useDashboard(Number(days));
   const usage = data?.usage;
   const behavior = data?.behavior;
   const daily = usage?.daily ?? [];
   const appEntries = Object.entries(usage?.top_apps ?? {});
   const maxApp = Math.max(1, ...appEntries.map(([, value]) => value));
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      fetch("/loop/camera-status", { cache: "no-store" })
+        .then(async (response) => {
+          if (!response.ok) throw new Error("无法读取摄像头采集状态");
+          return response.json() as Promise<CameraStatus>;
+        })
+        .then((payload) => { if (active) setCameraStatus(payload); })
+        .catch(() => { if (active) setCameraStatus(null); });
+    };
+    load();
+    const timer = window.setInterval(load, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const cameraView = cameraStatus ? CAMERA_STATE[cameraStatus.state] : null;
 
   return (
     <section className="eyeye-page">
@@ -273,6 +320,12 @@ function DataOverviewPage({ audience }: { audience: Audience }) {
         )}
       />
       <div className="eyeye-page__body">
+        {cameraStatus && cameraView ? (
+          <Alert severity={cameraView.severity} title={`摄像头行为采集：${cameraView.label}`}>
+            {cameraStatus.message}
+            {cameraStatus.last_event_at ? ` 最近一次数据写入：${new Date(cameraStatus.last_event_at).toLocaleString("zh-CN")}。` : ""}
+          </Alert>
+        ) : null}
         {error ? <Alert severity="error" title="暂时无法读取数据">{error}</Alert> : null}
         {loading ? <Text tone="tertiary">正在读取本地聚合数据…</Text> : null}
         {!loading && usage?.found ? (
@@ -326,7 +379,7 @@ function DataOverviewPage({ audience }: { audience: Audience }) {
               <section className="eyeye-section">
                 <div className="eyeye-section__heading">
                   <div><Text as="h2" variant="heading-xs" weight="semibold">行为观测</Text><Text as="p" variant="text-s" tone="secondary">眨眼、视距与离屏休息</Text></div>
-                  <Badge size="sm" tone={behavior?.found ? "positive" : "neutral"}>{behavior?.found ? "已采集" : "待采集"}</Badge>
+                  <Badge size="sm" tone={cameraView?.tone ?? "neutral"}>{cameraView?.label ?? "读取中"}</Badge>
                 </div>
                 {behavior?.found ? (
                   <AutoGrid min="compact" gap="m">

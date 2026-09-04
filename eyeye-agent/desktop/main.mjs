@@ -16,13 +16,17 @@ import {
 const DESKTOP_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const APP_NAME = "EyeEye";
 const STARTUP_TIMEOUT_MS = 90_000;
+const SHUTDOWN_TIMEOUT_MS = 5_000;
 
 let backendProcess = null;
 let backendLog = null;
 let backendPort = null;
+let cameraProcess = null;
+let cameraLog = null;
 let bootPromise = null;
 let mainWindow = null;
 let quitting = false;
+let shutdownPromise = null;
 
 function findAgentRoot() {
   const candidates = [
@@ -89,6 +93,7 @@ function startBackend(agentRoot, python, port) {
         EYEYE_DESKTOP: "1",
       },
       stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
     },
   );
   backendPort = port;
@@ -109,6 +114,38 @@ function startBackend(agentRoot, python, port) {
         detail: `请查看日志：${logPath}`,
       }).finally(() => app.quit());
     }
+  });
+}
+
+function writeCameraLog(chunk) {
+  cameraLog?.write(chunk);
+}
+
+function startCameraCollector(agentRoot, python) {
+  if (process.env.EYEYE_CAMERA_DISABLED === "1" || process.env.EYEYE_CAMERA_SOURCE === "camera_mock") {
+    return;
+  }
+  const logPath = path.join(app.getPath("logs"), "eyeye-camera.log");
+  cameraLog = createWriteStream(logPath, { flags: "a" });
+  writeCameraLog(`\n[${new Date().toISOString()}] managed camera collector start\n`);
+  cameraProcess = spawn(python, ["scripts/track_camera.py"], {
+    cwd: agentRoot,
+    env: {
+      ...process.env,
+      PYTHONUNBUFFERED: "1",
+      EYEYE_DESKTOP: "1",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: process.platform !== "win32",
+  });
+  cameraProcess.stdout.on("data", writeCameraLog);
+  cameraProcess.stderr.on("data", writeCameraLog);
+  cameraProcess.on("error", (error) => {
+    writeCameraLog(`[desktop] camera collector spawn failed: ${error.message}\n`);
+  });
+  cameraProcess.on("exit", (code, signal) => {
+    writeCameraLog(`[desktop] camera collector exit code=${code} signal=${signal}\n`);
+    cameraProcess = null;
   });
 }
 
@@ -203,10 +240,46 @@ function createWindow(port) {
   void mainWindow.loadURL(`http://127.0.0.1:${port}/?desktop=1`);
 }
 
-function stopBackend() {
-  if (backendProcess && !backendProcess.killed) backendProcess.kill("SIGTERM");
+function signalProcessTree(child, signal) {
+  if (!child?.pid || child.exitCode !== null) return;
+  try {
+    if (process.platform === "win32") child.kill(signal);
+    else process.kill(-child.pid, signal);
+  } catch (error) {
+    if (error?.code !== "ESRCH") throw error;
+  }
+}
+
+function terminateProcessTree(child) {
+  if (!child || child.exitCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    let forceTimer;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (forceTimer) clearTimeout(forceTimer);
+      resolve();
+    };
+    child.once("exit", finish);
+    signalProcessTree(child, "SIGTERM");
+    forceTimer = setTimeout(() => {
+      signalProcessTree(child, "SIGKILL");
+      finish();
+    }, SHUTDOWN_TIMEOUT_MS);
+  });
+}
+
+async function stopRuntime() {
+  const collector = cameraProcess;
+  const backend = backendProcess;
+  await terminateProcessTree(collector);
+  await terminateProcessTree(backend);
+  cameraProcess = null;
   backendProcess = null;
   backendPort = null;
+  cameraLog?.end();
+  cameraLog = null;
   backendLog?.end();
   backendLog = null;
 }
@@ -223,9 +296,14 @@ if (!hasSingleInstanceLock) {
   });
 
   app.setName(APP_NAME);
-  app.on("before-quit", () => {
+  app.on("before-quit", (event) => {
+    if (shutdownPromise || (!cameraProcess && !backendProcess)) return;
+    event.preventDefault();
     quitting = true;
-    stopBackend();
+    shutdownPromise = stopRuntime().finally(() => {
+      shutdownPromise = null;
+      app.quit();
+    });
   });
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
@@ -248,6 +326,7 @@ async function boot() {
     });
     startBackend(agentRoot, python, port);
     await waitForBackend(port);
+    startCameraCollector(agentRoot, python);
     createWindow(port);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
