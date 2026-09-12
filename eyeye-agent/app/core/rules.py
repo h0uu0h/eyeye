@@ -77,7 +77,8 @@ def evaluate(user_id: int) -> list[dict[str, Any]]:
             screen_days = [s["total_screen_min"] for s in summaries if s["total_screen_min"] > 0]
             avg_screen = round(sum(screen_days) / len(screen_days)) if screen_days else 0
             if (
-                covered_days >= cond["min_covered_days"]
+                cov["sufficient"]
+                and covered_days >= cond["min_covered_days"]
                 and avg_screen >= cond["avg_daily_screen_min_gte"]
             ):
                 facts = {

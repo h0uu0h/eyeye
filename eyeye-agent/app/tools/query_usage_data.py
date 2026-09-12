@@ -7,11 +7,11 @@ from datetime import date
 from typing import Any
 
 from app.storage import repository
+from app.child_scope import validate_tool_child
 
 
 def query_usage_data(user_id: int, start_date: str, end_date: str) -> dict[str, Any]:
-    if user_id != 1:
-        raise ValueError("Phase 1 only permits user_id=1")
+    validate_tool_child(user_id)
     start = date.fromisoformat(start_date)
     end = date.fromisoformat(end_date)
     rows = repository.query_daily_summaries(user_id, start, end)

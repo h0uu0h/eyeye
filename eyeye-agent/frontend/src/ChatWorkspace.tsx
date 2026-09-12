@@ -17,13 +17,16 @@ import {
   Markdown,
   Message,
   MessageContent,
+  Pagination,
   PromptInput,
   PromptInputActions,
   PromptInputSubmit,
   PromptInputTextarea,
   type RunPhase,
   RunStatus,
+  SearchField,
   Sheet,
+  SkeletonText,
   Text,
   type TurnBlock,
   resolveRunPhase,
@@ -36,6 +39,7 @@ import {
   useState,
 } from "react";
 import { EYEYE_LOGO_URL } from "./brand";
+import { fetchForChild, getChildId, type PageMeta } from "./childScope";
 import { renderMarkdown } from "./markdown";
 import { AUDIENCE_LABEL, type Audience } from "./model";
 import { ToolBody, hasRichResult, toolLabel } from "./tools";
@@ -126,7 +130,11 @@ const PROMPTS: Record<Audience, string[]> = {
   parent: ["帮我解读孩子最近一周的用眼档案", "哪些变化值得继续观察", "怎样和孩子一起改进用眼习惯"],
   child: ["我今天的护眼任务是什么", "为什么要多眨眼", "20-20-20 怎么做"],
 };
-const ACTIVE_CONVERSATION_KEY = "eyeye-active-conversation";
+const WELCOME: Record<Audience, { title: string }> = {
+  doctor: { title: "查看近期观察与就诊资料" },
+  parent: { title: "一起看懂孩子的用眼变化" },
+  child: { title: "今天，给眼睛一点小照顾" },
+};
 
 function toBlocks(message: AssistantMessage): TurnBlock[] {
   const blocks: TurnBlock[] = message.steps.map((step) => step.kind === "reasoning"
@@ -218,10 +226,10 @@ function runProgress(message: AssistantMessage) {
 }
 
 function ConnectionBadge({ online }: { online: boolean | null }) {
-  if (online === null) return <Badge size="sm" tone="neutral">连接中</Badge>;
+  if (online === null) return <Badge size="s" tone="neutral">连接中</Badge>;
   return online
-    ? <Badge size="sm" tone="positive">服务正常</Badge>
-    : <Badge size="sm" tone="notice">服务离线</Badge>;
+    ? <Badge size="s" tone="positive">服务正常</Badge>
+    : <Badge size="s" tone="notice">服务离线</Badge>;
 }
 
 function groupLabel(timestamp: string): string {
@@ -242,23 +250,32 @@ interface SidebarProps {
   activeId: string | null;
   search: string;
   disabled: boolean;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
   onSearch: (value: string) => void;
   onNew: () => void;
   onSelect: (conversation: ConversationSummary) => void;
   onRename: (conversation: ConversationSummary) => void;
   onDelete: (conversation: ConversationSummary) => void;
+  pagination?: PageMeta | null;
+  onPageChange?: (page: number) => void;
 }
 
-function ConversationSidebar({
+export function ConversationSidebar({
   conversations,
   activeId,
   search,
   disabled,
+  loading,
+  error,
+  onRetry,
   onSearch,
   onNew,
   onSelect,
   onRename,
   onDelete,
+  pagination, onPageChange,
 }: SidebarProps) {
   const normalizedSearch = search.trim().toLowerCase();
   const filtered = conversations.filter((conversation) => (
@@ -272,39 +289,45 @@ function ConversationSidebar({
 
   return (
     <div className="eyeye-sidebar__content">
-      <div className="eyeye-sidebar__brand">
-        <Text as="span" variant="text-s" weight="semibold">EyeEye 助手</Text>
+      <div className="eyeye-sidebar__heading">
+        <Text as="h2" variant="text-s" weight="semibold">对话</Text>
+        <Button
+          variant="quiet"
+          size="sm"
+          icon={<Icon name="pencil-simple" size="s" />}
+          disabled={disabled || loading}
+          onClick={onNew}
+        >
+          新对话
+        </Button>
       </div>
 
-      <Button
-        variant="secondary"
-        size="sm"
-        icon={<Icon name="pencil-simple" size="s" />}
-        className="eyeye-new-chat"
-        disabled={disabled}
-        onClick={onNew}
-      >
-        新对话
-      </Button>
-
-      <Input
-        type="search"
+      <SearchField
         size="sm"
         variant="outline"
         label="搜索对话"
         placeholder="搜索对话"
-        prefix={<Icon name="magnifying-glass" size="s" tone="tertiary" />}
         value={search}
-        clearable={search.length > 0}
-        onClear={() => onSearch("")}
-        onChange={(event) => onSearch(event.currentTarget.value)}
+        onValueChange={onSearch}
       />
 
-      <nav className="eyeye-history" aria-label="历史对话">
-        {filtered.length === 0 ? (
-          <Text as="p" variant="text-xs" tone="tertiary" className="eyeye-history__empty">
-            {conversations.length === 0 ? "对话会在发送第一条消息后出现在这里" : "没有匹配的对话"}
-          </Text>
+      <nav className="eyeye-history" aria-label="历史对话" aria-busy={loading}>
+        {loading ? (
+          <div className="eyeye-history__state" role="status">
+            <span className="eyeye-sr-only">正在读取对话</span>
+            <SkeletonText lines={3} gap="l" />
+          </div>
+        ) : error ? (
+          <EmptyState size="sm" tone="error" icon="warning-circle" title="对话未能加载" description={error}
+            actions={<Button size="sm" variant="secondary" onClick={onRetry}>重新加载</Button>} />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            size="sm"
+            icon={search ? "magnifying-glass" : "question"}
+            title={search ? "没有匹配的对话" : "从第一个问题开始"}
+            live={Boolean(search)}
+            actions={search ? <Button size="sm" variant="quiet" onClick={() => onSearch("")}>清空搜索</Button> : undefined}
+          />
         ) : Array.from(groups).map(([label, items]) => (
           <section key={label} className="eyeye-history-group" aria-labelledby={`history-${label}`}>
             <Text as="h2" id={`history-${label}`} variant="text-xs" tone="tertiary" weight="semibold">
@@ -328,7 +351,7 @@ function ConversationSidebar({
                       <small>{AUDIENCE_LABEL[conversation.audience]}</small>
                     </span>
                   </Button>
-                  <DropdownMenu side="right" align="start">
+                  <DropdownMenu side="bottom" align="end">
                     <DropdownMenuTrigger variant="quiet" size="sm" className="eyeye-chat-row__menu">
                       <Icon name="dots-three" size="s" />
                       <span className="eyeye-sr-only">管理“{conversation.title}”</span>
@@ -349,15 +372,20 @@ function ConversationSidebar({
         ))}
       </nav>
 
+      {pagination && pagination.total_pages > 1 ? <Pagination page={pagination.page} count={pagination.total_pages} onPageChange={onPageChange} size="sm" label="对话列表分页" /> : null}
+
       <div className="eyeye-sidebar__footer">
         <Icon name="lock" size="s" tone="tertiary" />
-        <Text as="span" variant="text-xs" tone="tertiary">对话保存在这台设备</Text>
+        <Text as="span" variant="text-xs" tone="tertiary">本机保存</Text>
       </div>
     </div>
   );
 }
 
 export function ChatWorkspace({ audience }: { audience: Audience }) {
+  const childId = useRef(getChildId()).current;
+  const scopedFetch = (path: string, init?: RequestInit) => fetchForChild(childId, path, init);
+  const ACTIVE_CONVERSATION_KEY = `eyeye-active-conversation:${childId}`;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
@@ -365,8 +393,11 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
   const [activeAudience, setActiveAudience] = useState<Audience>(audience);
   const [input, setInput] = useState("");
   const [search, setSearch] = useState("");
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyMeta, setHistoryMeta] = useState<PageMeta | null>(null);
   const [sending, setSending] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [online, setOnline] = useState<boolean | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -376,11 +407,17 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
   const nextId = useRef(1);
   const transcriptRef = useRef<HTMLElement>(null);
 
+  const listRequest = useRef(0);
   const refreshConversations = async (): Promise<ConversationSummary[]> => {
-    const response = await fetch("/conversations", { cache: "no-store" });
+    const request = ++listRequest.current;
+    const response = await scopedFetch(`/conversations?page=${historyPage}&page_size=10&query=${encodeURIComponent(search)}`, { cache: "no-store" });
     if (!response.ok) throw new Error("无法读取会话列表");
-    const payload = await response.json() as { conversations: ConversationSummary[] };
-    setConversations(payload.conversations);
+    const payload = await response.json() as { conversations: ConversationSummary[]; pagination?: PageMeta };
+    if (request === listRequest.current) {
+      setConversations(payload.conversations); setHistoryMeta(payload.pagination ?? null);
+      if (payload.pagination) setHistoryPage(payload.pagination.page);
+      setHistoryError(null);
+    }
     return payload.conversations;
   };
 
@@ -388,7 +425,7 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
     if (sending) return;
     setLoadingHistory(true);
     try {
-      const response = await fetch(`/conversations/${conversation.id}`, { cache: "no-store" });
+      const response = await scopedFetch(`/conversations/${conversation.id}`, { cache: "no-store" });
       if (!response.ok) throw new Error("无法读取会话");
       const detail = await response.json() as ConversationDetail;
       const hydrated = hydrateMessages(detail.messages);
@@ -400,6 +437,8 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
       setInput("");
       window.localStorage.setItem(ACTIVE_CONVERSATION_KEY, detail.id);
       if (closeSidebar) setSidebarOpen(false);
+    } catch (cause) {
+      setHistoryError(cause instanceof Error ? cause.message : "无法读取会话");
     } finally {
       setLoadingHistory(false);
     }
@@ -412,21 +451,33 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
         const items = await refreshConversations();
         if (!active) return;
         const savedId = window.localStorage.getItem(ACTIVE_CONVERSATION_KEY);
-        const initial = items.find((item) => item.id === savedId) ?? items[0];
+        let initial = items.find((item) => item.id === savedId) ?? items[0];
+        if (savedId && !items.some(item => item.id === savedId)) {
+          const response = await scopedFetch(`/conversations/${savedId}`, { cache: "no-store" });
+          if (response.ok) initial = await response.json() as ConversationSummary;
+        }
         if (initial) await loadConversation(initial, false);
         else setLoadingHistory(false);
-      } catch {
+      } catch (cause) {
         if (active) {
-          setOnline(false);
+          setHistoryError(cause instanceof Error ? cause.message : "无法读取会话列表");
           setLoadingHistory(false);
         }
       }
     };
     void initialize();
     return () => { active = false; };
-    // Initialization intentionally runs once for the local single-user app.
+    // The app remounts this workspace when the selected child changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!search && historyPage === 1 && listRequest.current <= 1) return;
+    void refreshConversations().catch(cause => { if (active) setHistoryError(cause.message); });
+    return () => { active = false; };
+    // Search is evaluated by the server across the full history, not just this page.
+  }, [search, historyPage]);
 
   useEffect(() => {
     if (!activeConversationId) setActiveAudience(audience);
@@ -448,7 +499,7 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
     let active = true;
     const checkConnection = async () => {
       try {
-        const response = await fetch("/health", { cache: "no-store" });
+        const response = await scopedFetch("/health", { cache: "no-store" });
         if (!response.ok) throw new Error("offline");
         if (active) setOnline(true);
       } catch {
@@ -525,10 +576,10 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
 
   const ensureConversation = async (text: string): Promise<string> => {
     if (activeConversationId) return activeConversationId;
-    const response = await fetch("/conversations", {
+    const response = await scopedFetch("/conversations", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ first_message: text, user_id: 1, audience: activeAudience }),
+      body: JSON.stringify({ first_message: text, user_id: childId, audience: activeAudience }),
     });
     if (!response.ok) throw new Error("无法创建新对话");
     const conversation = await response.json() as ConversationSummary;
@@ -557,10 +608,10 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
     let replyReceived = false;
     try {
       const conversationId = await ensureConversation(text);
-      const response = await fetch(`/conversations/${conversationId}/chat/stream`, {
+      const response = await scopedFetch(`/conversations/${conversationId}/chat/stream`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, user_id: 1, audience: activeAudience }),
+        body: JSON.stringify({ message: text, user_id: childId, audience: activeAudience }),
       });
       if (!response.ok || !response.body) {
         let detail = "请求失败，请稍后重试";
@@ -629,8 +680,22 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
     setActiveTitle("新对话");
     setActiveAudience(audience);
     setInput("");
+    setSearch("");
     setSidebarOpen(false);
     window.localStorage.removeItem(ACTIVE_CONVERSATION_KEY);
+  };
+
+  const retryHistory = async () => {
+    setLoadingHistory(true);
+    try {
+      const items = await refreshConversations();
+      const selected = items.find((item) => item.id === activeConversationId);
+      if (selected) await loadConversation(selected, false);
+    } catch (cause) {
+      setHistoryError(cause instanceof Error ? cause.message : "无法读取会话列表");
+    } finally {
+      setLoadingHistory(false);
+    }
   };
 
   const openRename = (conversation: ConversationSummary) => {
@@ -640,27 +705,33 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
 
   const saveRename = async () => {
     if (!renameTarget || !renameValue.trim()) return;
-    const response = await fetch(`/conversations/${renameTarget.id}`, {
+    try {
+    const response = await scopedFetch(`/conversations/${renameTarget.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: renameValue.trim(), user_id: 1 }),
+      body: JSON.stringify({ title: renameValue.trim(), user_id: childId }),
     });
-    if (!response.ok) return;
+    if (!response.ok) throw new Error("重命名失败，请重试");
     const updated = await response.json() as { id: string; title: string };
     setConversations((current) => current.map((conversation) => (
       conversation.id === updated.id ? { ...conversation, title: updated.title } : conversation
     )));
     if (activeConversationId === updated.id) setActiveTitle(updated.title);
     setRenameTarget(null);
+    await refreshConversations();
+    } catch (cause) { setHistoryError(cause instanceof Error ? cause.message : "重命名失败"); }
   };
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
-    const response = await fetch(`/conversations/${deleteTarget.id}?user_id=1`, { method: "DELETE" });
-    if (!response.ok) return;
+    try {
+    const response = await scopedFetch(`/conversations/${deleteTarget.id}`, { method: "DELETE" });
+    if (!response.ok) throw new Error("删除失败，请重试");
     setConversations((current) => current.filter((conversation) => conversation.id !== deleteTarget.id));
     if (activeConversationId === deleteTarget.id) startNewChat();
     setDeleteTarget(null);
+    await refreshConversations();
+    } catch (cause) { setHistoryError(cause instanceof Error ? cause.message : "删除失败"); }
   };
 
   const sidebarProps: SidebarProps = {
@@ -668,7 +739,12 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
     activeId: activeConversationId,
     search,
     disabled: sending,
-    onSearch: setSearch,
+    loading: loadingHistory,
+    error: historyError,
+    onRetry: () => { void retryHistory(); },
+    onSearch: value => { setSearch(value); setHistoryPage(1); },
+    pagination: historyMeta,
+    onPageChange: sending ? undefined : setHistoryPage,
     onNew: startNewChat,
     onSelect: (conversation) => { void loadConversation(conversation); },
     onRename: openRename,
@@ -692,7 +768,7 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
               onClick={() => setSidebarOpen(true)}
             />
             <Text as="h1" variant="text-s" weight="semibold">{activeTitle}</Text>
-            <Badge size="sm" tone="neutral">{AUDIENCE_LABEL[activeAudience]}</Badge>
+            <Badge size="s" tone="neutral">{AUDIENCE_LABEL[activeAudience]}</Badge>
           </Inline>
           <ConnectionBadge online={online} />
         </header>
@@ -700,7 +776,7 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
         <main className="eyeye-transcript" ref={transcriptRef} aria-live="polite">
           <Container size="content" inset="l" className="eyeye-transcript__inner">
             {online === false ? (
-              <Alert severity="warning" title="本地服务离线">页面会每 15 秒自动重试连接。</Alert>
+              <Alert severity="warning" title="本地服务离线">正在重连…</Alert>
             ) : null}
 
             {loadingHistory ? (
@@ -711,16 +787,20 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
                   <img className="eyeye-brand-logo" src={EYEYE_LOGO_URL} alt="" />
                 </span>
                 <EmptyState
-                  size="lg"
+                  size="md"
                   headingLevel={2}
-                  title={`${AUDIENCE_LABEL[activeAudience]}端护眼助手`}
-                  description="可以查询本地聚合数据、解释行为变化，并把可追溯的护眼知识带进对话。"
-                  actions={PROMPTS[activeAudience].map((prompt) => (
-                    <Button key={prompt} size="sm" variant="secondary" disabled={sending} onClick={() => void sendMessage(prompt)}>
-                      {prompt}
+                  title={WELCOME[activeAudience].title}
+                />
+                <div className="eyeye-starter-prompts" aria-label="可以这样问">
+                  {PROMPTS[activeAudience].map((prompt, index) => (
+                    <Button key={prompt} size="sm" variant="secondary" className="eyeye-starter-prompt"
+                      icon={<Icon name={(["file-text", "eye", "question"] as const)[index]!} size="m" />}
+                      disabled={sending} onClick={() => void sendMessage(prompt)}>
+                      <span>{prompt}</span>
+                      <Icon name="arrow-up-right" size="s" tone="tertiary" />
                     </Button>
                   ))}
-                />
+                </div>
               </div>
             ) : (
               <Conversation label="对话内容">
@@ -769,7 +849,7 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
               />
               <PromptInputActions>
                 <Text as="span" variant="text-xs" tone="tertiary">
-                  回答仅供参考，不构成医疗诊断或治疗建议。
+                  AI 回答仅供参考
                 </Text>
                 <PromptInputSubmit label={sending ? "回复中" : "发送"} disabled={sending || loadingHistory || !input.trim()} />
               </PromptInputActions>
@@ -794,7 +874,6 @@ export function ChatWorkspace({ audience }: { audience: Audience }) {
         open={renameTarget !== null}
         onOpenChange={(open) => { if (!open) setRenameTarget(null); }}
         title="重命名对话"
-        description="用一个容易识别的名称保存这段对话。"
         size="sm"
         showClose
         actions={(

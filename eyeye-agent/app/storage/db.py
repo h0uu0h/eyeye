@@ -10,6 +10,50 @@ from app import config
 
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS child_worlds (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    state JSON NOT NULL
+);
+CREATE TABLE IF NOT EXISTS child_profiles (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+    age INTEGER NOT NULL CHECK(age BETWEEN 1 AND 18),
+    relationship TEXT NOT NULL,
+    permissions JSON NOT NULL DEFAULT '[]',
+    bound INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS family_members (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    name TEXT NOT NULL,
+    role TEXT NOT NULL CHECK(role IN ('caregiver','viewer')),
+    status TEXT NOT NULL CHECK(status IN ('invited','active','revoked')),
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rechecks (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    appointment_id INTEGER NOT NULL UNIQUE REFERENCES appointments(id),
+    package_id INTEGER NOT NULL UNIQUE REFERENCES visit_packages(id),
+    record_id INTEGER NOT NULL REFERENCES medical_records(id),
+    plan_id INTEGER REFERENCES doctor_plans(id),
+    attended_at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('waiting','completed'))
+);
+CREATE TABLE IF NOT EXISTS partner_sessions (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    action_id TEXT NOT NULL,
+    action_text TEXT NOT NULL,
+    action_date TEXT NOT NULL,
+    reminder TEXT NOT NULL CHECK(reminder IN ('light','voice','watch')),
+    state TEXT NOT NULL CHECK(state IN ('offered','snoozed','active','completed','cancelled')),
+    due_at TEXT,
+    negotiated INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_partner_one_active
+ON partner_sessions(user_id) WHERE state IN ('offered','snoozed','active');
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL,
@@ -144,6 +188,18 @@ CREATE TABLE IF NOT EXISTS concern_timeline (
 CREATE INDEX IF NOT EXISTS idx_concern_timeline_concern
 ON concern_timeline(concern_id, happened_at);
 
+CREATE TABLE IF NOT EXISTS concern_event_links (
+    concern_id INTEGER NOT NULL REFERENCES concerns(id) ON DELETE CASCADE,
+    event_id INTEGER NOT NULL REFERENCES candidate_events(id),
+    PRIMARY KEY (concern_id, event_id)
+);
+
+CREATE TABLE IF NOT EXISTS concern_prompt_links (
+    concern_id INTEGER NOT NULL REFERENCES concerns(id) ON DELETE CASCADE,
+    prompt_id INTEGER NOT NULL REFERENCES check_prompts(id),
+    PRIMARY KEY (concern_id, prompt_id)
+);
+
 -- 专业检查提示：只能由版本化固定规则触发，记录规则版本与触发事实。
 CREATE TABLE IF NOT EXISTS check_prompts (
     id INTEGER PRIMARY KEY,
@@ -165,6 +221,20 @@ CREATE TABLE IF NOT EXISTS visit_packages (
     summary JSON NOT NULL,
     status TEXT NOT NULL DEFAULT 'ready' CHECK(status IN ('ready','replied'))
 );
+
+-- 原型预约：真实医院排班接口待接入，先保留资料包关联与可取消状态闭环。
+CREATE TABLE IF NOT EXISTS appointments (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    package_id INTEGER REFERENCES visit_packages(id),
+    doctor_name TEXT NOT NULL,
+    starts_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'booked' CHECK(status IN ('booked','cancelled','completed')),
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_appointments_user_starts
+ON appointments(user_id, starts_at, id);
 
 -- 管理计划：医生录一次，三层呈现（医生记录 / 家长执行事项 / 儿童适龄行动）。
 -- 阶段切换只发生在这里：stage 由医生提交时确认。
@@ -204,6 +274,25 @@ CREATE TABLE IF NOT EXISTS family_plan_items (
     active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
 );
+
+-- 儿童当日任务安排：儿童自选的顺序与延后，只影响呈现，不改变任务本身。
+CREATE TABLE IF NOT EXISTS child_day_plans (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    plan_date TEXT NOT NULL,
+    arrangement JSON NOT NULL,
+    PRIMARY KEY (user_id, plan_date)
+);
+
+-- 儿童周回顾：观察节点上儿童配合的简短主观回顾（阶段二起）。
+-- 回答是主观表达，不做医学判断；每周一份，按周一日期去重。
+CREATE TABLE IF NOT EXISTS child_reviews (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    week_start TEXT NOT NULL,
+    answers JSON NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(user_id, week_start)
+);
 """
 
 
@@ -223,6 +312,11 @@ def connection() -> Iterator[sqlite3.Connection]:
 def initialize() -> None:
     with connection() as database:
         database.executescript(SCHEMA)
+        concern_columns = {row["name"] for row in database.execute("PRAGMA table_info(concerns)")}
+        if "problem_id" not in concern_columns:
+            database.execute("ALTER TABLE concerns ADD COLUMN problem_id TEXT")
+        if "observation_enabled" not in concern_columns:
+            database.execute("ALTER TABLE concerns ADD COLUMN observation_enabled INTEGER NOT NULL DEFAULT 0 CHECK(observation_enabled IN (0,1))")
         # Migrate action rows created before stable action identities existed.
         # Legacy rows remain readable with NULL identity fields, while all new
         # completions use action_id + local completion_date as their invariant.

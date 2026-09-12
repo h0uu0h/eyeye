@@ -16,6 +16,8 @@ import {
   useToast,
 } from "@airjelly/react";
 import type { ReactNode } from "react";
+import { BehaviorQualityNotice, type BehaviorCoverage } from "./BehaviorQuality";
+import { MiniTrend } from "./UsageCharts";
 
 type Json = Record<string, unknown>;
 
@@ -154,25 +156,25 @@ function UsageResult({ result }: { result: Json }) {
 
 function BehaviorResult({ result }: { result: Json }) {
   const daily = asList(result.daily);
-  const blinkSeries = daily
-    .map((day) => asNumber(day.blinks_per_min))
-    .filter((value): value is number => value !== null);
+  const coverage = asRecord(result.coverage) as BehaviorCoverage | null;
+  if (result.sufficient !== true || coverage?.sufficient !== true) {
+    return <BehaviorQualityNotice coverage={coverage ?? undefined} message={typeof result.message === "string" ? result.message : undefined} />;
+  }
 
   return (
     <Stack gap="m">
+      <BehaviorQualityNotice coverage={coverage} />
       <AutoGrid min="compact" gap="m">
         <Metric
-          label="在座时长"
-          value={minutesText(result.present_min)}
-          unit={minutesUnit(result.present_min)}
+          label="有效观察"
+          value={minutesText(coverage.covered_min)}
+          unit={minutesUnit(coverage.covered_min)}
         />
         <Metric label="眨眼频率" value={asNumber(result.blinks_per_min) ?? "—"} unit="次/分" />
         <Metric label="平均视距" value={asNumber(result.avg_distance_cm) ?? "—"} unit="cm" />
         <Metric label="离屏休息" value={asNumber(result.break_count) ?? "—"} unit="次" />
       </AutoGrid>
-      {blinkSeries.length > 1 ? (
-        <Sparkline data={blinkSeries} label={`每日眨眼频率 · ${blinkSeries.length} 天`} endPoint />
-      ) : null}
+      <MiniTrend title="每日眨眼频率" unit="次/分" data={daily.map(day => ({ date: String(day.date), value: asNumber(day.blinks_per_min) }))} />
       {typeof result.note === "string" ? (
         <Text as="p" variant="text-xs" tone="tertiary">{result.note}</Text>
       ) : null}

@@ -1,0 +1,120 @@
+<whiteboard type="svg"><svg viewBox="0 0 1440 1000" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, Microsoft YaHei, sans-serif">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker>
+</defs>
+<rect x="0" y="0" width="1440" height="1000" fill="#FFFFFF"/>
+<text x="590" y="36" text-anchor="middle" font-size="22" font-weight="bold" fill="#222">护眼智能体平台 · 分层架构</text>
+
+<rect x="1190" y="60" width="210" height="800" rx="14" fill="#F5F5F5" stroke="#AAAAAA" stroke-width="1.5"/>
+<text x="1295" y="92" text-anchor="middle" font-size="15" font-weight="bold" fill="#444">⑥ 平台支撑层</text>
+<text x="1295" y="112" text-anchor="middle" font-size="11" fill="#888">跨层公共服务</text>
+<rect x="1210" y="130" width="170" height="54" rx="10" fill="#FFFFFF" stroke="#999999"/>
+<text x="1295" y="162" text-anchor="middle" font-size="13" fill="#333">权限与授权</text>
+<rect x="1210" y="204" width="170" height="54" rx="10" fill="#FFFFFF" stroke="#999999"/>
+<text x="1295" y="236" text-anchor="middle" font-size="13" fill="#333">消息与通知</text>
+<rect x="1210" y="278" width="170" height="54" rx="10" fill="#FFFFFF" stroke="#999999"/>
+<text x="1295" y="310" text-anchor="middle" font-size="13" fill="#333">搜索与服务地图</text>
+
+<rect x="40" y="60" width="1100" height="120" rx="14" fill="#E8F1FB" stroke="#4A78B0" stroke-width="1.5"/>
+<text x="56" y="88" font-size="15" font-weight="bold" fill="#2C5282">① 应用层</text>
+<text x="1124" y="88" text-anchor="end" font-size="12" fill="#5A7BA6">只做界面组织与呈现，不持有业务逻辑</text>
+<rect x="60" y="104" width="250" height="56" rx="10" fill="#FFFFFF" stroke="#4A78B0"/>
+<text x="185" y="137" text-anchor="middle" font-size="13.5" fill="#333">儿童端 · 桌面硬件</text>
+<rect x="330" y="104" width="250" height="56" rx="10" fill="#FFFFFF" stroke="#4A78B0"/>
+<text x="455" y="137" text-anchor="middle" font-size="13.5" fill="#333">家长端 · 移动端</text>
+<rect x="600" y="104" width="250" height="56" rx="10" fill="#FFFFFF" stroke="#4A78B0"/>
+<text x="725" y="137" text-anchor="middle" font-size="13.5" fill="#333">医生端 · Web</text>
+<rect x="870" y="104" width="250" height="56" rx="10" fill="#FFFFFF" stroke="#4A78B0"/>
+<text x="995" y="137" text-anchor="middle" font-size="13.5" fill="#333">运营端 · 后台</text>
+
+<line x1="590" y1="180" x2="590" y2="218" stroke="#555" stroke-width="2" marker-end="url(#ar)"/>
+
+<rect x="40" y="220" width="1100" height="120" rx="14" fill="#EAF7EE" stroke="#4E9A67" stroke-width="1.5"/>
+<text x="56" y="248" font-size="15" font-weight="bold" fill="#2F6E45">② 业务领域层</text>
+<text x="1124" y="248" text-anchor="end" font-size="12" fill="#5E8F70">按业务对象拆分，同一模块被多端复用</text>
+<rect x="60" y="264" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#4E9A67"/>
+<text x="144" y="288" text-anchor="middle" font-size="12.5" fill="#333">关注事项</text>
+<text x="144" y="306" text-anchor="middle" font-size="12.5" fill="#333">与结构化观察</text>
+<rect x="240" y="264" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#4E9A67"/>
+<text x="324" y="297" text-anchor="middle" font-size="12.5" fill="#333">证据管理</text>
+<rect x="420" y="264" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#4E9A67"/>
+<text x="504" y="288" text-anchor="middle" font-size="12.5" fill="#333">家庭行动计划</text>
+<text x="504" y="306" text-anchor="middle" font-size="12.5" fill="#333">与提醒调度</text>
+<rect x="600" y="264" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#4E9A67"/>
+<text x="684" y="288" text-anchor="middle" font-size="12.5" fill="#333">服务事件</text>
+<text x="684" y="306" text-anchor="middle" font-size="12.5" fill="#333">与就诊资料包</text>
+<rect x="780" y="264" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#4E9A67"/>
+<text x="864" y="288" text-anchor="middle" font-size="12.5" fill="#333">异步咨询与</text>
+<text x="864" y="306" text-anchor="middle" font-size="12.5" fill="#333">计划三层下发</text>
+<rect x="960" y="264" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#4E9A67"/>
+<text x="1044" y="288" text-anchor="middle" font-size="12.5" fill="#333">内容管理</text>
+<text x="1044" y="306" text-anchor="middle" font-size="12.5" fill="#333">与医学审核</text>
+
+<line x1="590" y1="340" x2="590" y2="378" stroke="#555" stroke-width="2" marker-end="url(#ar)"/>
+
+<rect x="40" y="380" width="1100" height="120" rx="14" fill="#FDF3E3" stroke="#C08A3E" stroke-width="1.5"/>
+<text x="56" y="408" font-size="15" font-weight="bold" fill="#8A5E1E">③ 智能与规则层</text>
+<text x="1124" y="408" text-anchor="end" font-size="12" fill="#A5814D">唯一产生判断的层 · 医疗判断只走规则引擎，Agent 不得替代</text>
+<rect x="60" y="424" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#C0392B" stroke-width="2"/>
+<text x="144" y="448" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#333">规则引擎</text>
+<text x="144" y="466" text-anchor="middle" font-size="11" fill="#777">介入 · 聚合 · 检查提示</text>
+<rect x="240" y="424" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#C08A3E"/>
+<text x="324" y="448" text-anchor="middle" font-size="12.5" fill="#333">家长 Agent</text>
+<text x="324" y="466" text-anchor="middle" font-size="11" fill="#777">问答 · 工具编排</text>
+<rect x="420" y="424" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#C08A3E"/>
+<text x="504" y="457" text-anchor="middle" font-size="12.5" fill="#333">知识库 RAG</text>
+<rect x="600" y="424" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#C08A3E"/>
+<text x="684" y="457" text-anchor="middle" font-size="12.5" fill="#333">OCR 与文档理解</text>
+<rect x="780" y="424" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#C08A3E"/>
+<text x="864" y="457" text-anchor="middle" font-size="12.5" fill="#333">摘要生成</text>
+<rect x="960" y="424" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#C0392B" stroke-width="2"/>
+<text x="1044" y="448" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#333">输出护栏</text>
+<text x="1044" y="466" text-anchor="middle" font-size="11" fill="#777">确定性校验 · 兜底</text>
+
+<line x1="590" y1="500" x2="590" y2="538" stroke="#555" stroke-width="2" marker-end="url(#ar)"/>
+
+<rect x="40" y="540" width="1100" height="120" rx="14" fill="#F3EEFB" stroke="#7A5FA8" stroke-width="1.5"/>
+<text x="56" y="568" font-size="15" font-weight="bold" fill="#553C82">④ 数据与档案层</text>
+<text x="1124" y="568" text-anchor="end" font-size="12" fill="#7E6BA3">全平台唯一数据所有者 · 覆盖是一切比率的分母</text>
+<rect x="60" y="584" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#7A5FA8"/>
+<text x="144" y="617" text-anchor="middle" font-size="12.5" fill="#333">身份与家庭关系</text>
+<rect x="240" y="584" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#7A5FA8"/>
+<text x="324" y="617" text-anchor="middle" font-size="12.5" fill="#333">儿童健康档案</text>
+<rect x="420" y="584" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#7A5FA8"/>
+<text x="504" y="617" text-anchor="middle" font-size="12.5" fill="#333">行为事件库</text>
+<rect x="600" y="584" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#C0392B" stroke-width="2"/>
+<text x="684" y="608" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#333">有效观察覆盖</text>
+<text x="684" y="626" text-anchor="middle" font-size="11" fill="#777">统一分母</text>
+<rect x="780" y="584" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#7A5FA8"/>
+<text x="864" y="617" text-anchor="middle" font-size="12.5" fill="#333">原件资料仓储</text>
+<rect x="960" y="584" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#7A5FA8"/>
+<text x="1044" y="617" text-anchor="middle" font-size="12.5" fill="#333">溯源与审计</text>
+
+<line x1="590" y1="736" x2="590" y2="664" stroke="#555" stroke-width="2" marker-end="url(#ar)"/>
+<text x="604" y="694" font-size="11.5" fill="#777">结构化状态 · 候选事件 · 批量异步上报</text>
+
+<rect x="40" y="740" width="1100" height="120" rx="14" fill="#FBEEEE" stroke="#B05B5B" stroke-width="1.5"/>
+<text x="56" y="768" font-size="15" font-weight="bold" fill="#8E3B3B">⑤ 端侧感知层</text>
+<text x="1124" y="768" text-anchor="end" font-size="12" fill="#A56A6A">儿童端硬件 · 高频 · 离线可用 · 不调用大模型</text>
+<rect x="60" y="784" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#B05B5B"/>
+<text x="144" y="817" text-anchor="middle" font-size="12.5" fill="#333">身份识别</text>
+<rect x="240" y="784" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#B05B5B"/>
+<text x="324" y="817" text-anchor="middle" font-size="12.5" fill="#333">行为感知引擎</text>
+<rect x="420" y="784" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#B05B5B"/>
+<text x="504" y="808" text-anchor="middle" font-size="12.5" fill="#333">特殊表现</text>
+<text x="504" y="826" text-anchor="middle" font-size="12.5" fill="#333">候选检测</text>
+<rect x="600" y="784" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#B05B5B"/>
+<text x="684" y="817" text-anchor="middle" font-size="12.5" fill="#333">介入时机判定</text>
+<rect x="780" y="784" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#B05B5B"/>
+<text x="864" y="817" text-anchor="middle" font-size="12.5" fill="#333">交互执行</text>
+<rect x="960" y="784" width="168" height="56" rx="10" fill="#FFFFFF" stroke="#B05B5B"/>
+<text x="1044" y="808" text-anchor="middle" font-size="12.5" fill="#333">设备状态</text>
+<text x="1044" y="826" text-anchor="middle" font-size="12.5" fill="#333">与隐私控制</text>
+
+<line x1="1140" y1="120" x2="1190" y2="120" stroke="#999" stroke-width="1.5" stroke-dasharray="5,4"/>
+<line x1="1140" y1="600" x2="1190" y2="600" stroke="#999" stroke-width="1.5" stroke-dasharray="5,4"/>
+
+<rect x="40" y="892" width="1350" height="56" rx="10" fill="#FDEBEB" stroke="#C0392B" stroke-width="1.5"/>
+<text x="715" y="916" text-anchor="middle" font-size="13.5" font-weight="bold" fill="#8E2A20">红线：系统不诊断、不分级、不判断是否就医</text>
+<text x="715" y="937" text-anchor="middle" font-size="12" fill="#8E2A20">规则引擎执行 · Agent 受限 · 输出护栏兜底 · 运营端负责规则的配置 / 审核 / 版本管理</text>
+</svg></whiteboard>

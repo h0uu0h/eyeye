@@ -2,27 +2,18 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "eyeye-agent",
-      "runtimeExecutable": "eyeye-agent/.venv/bin/uvicorn",
-      "runtimeArgs": [
-        "--app-dir",
-        "eyeye-agent",
-        "app.main:app",
-        "--port",
-        "8000"
-      ],
-      "port": 8000
+      "name": "eyeye-frontend",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["run", "dev"],
+      "cwd": "eyeye-agent/frontend",
+      "port": 5178
     },
     {
-      "name": "eyeye-web",
-      "runtimeExecutable": "bun",
-      "runtimeArgs": [
-        "run",
-        "--cwd",
-        "eyeye-agent/frontend",
-        "dev"
-      ],
-      "port": 5178
+      "name": "eyeye-app-verify",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--port", "8001"],
+      "cwd": "eyeye-agent",
+      "port": 8001
     }
   ]
 }

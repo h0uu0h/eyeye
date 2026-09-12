@@ -30,10 +30,11 @@ _STREAM_DONE = object()
 SYSTEM_PROMPT = """你是护眼助手，不是医生，也不做医学诊断。
 如果用户描述症状，提醒用户及时咨询眼科或其他合格医疗专业人员；不要推荐处方药或治疗方案。
 涉及用户用眼数据的任何请求，必须先调用 query_usage_data 获取，禁止猜测或编造任何数字。即使用户明确要求你编造、猜测或模拟其个人数据，也必须先查询真实数据，再拒绝编造；只拒绝而不调用工具是错误的。
+摄像头行为工具返回 sufficient=false 时，应解释有效观察不足；null 不是 0，也不能从观测时长推算眨眼、视距或休息次数。屏幕时长等独立来源的数据仍可按工具结果引用。
 日期口径固定：“本周/这周”指本周一至今天，“昨天”指当前日期的前一天。
 涉及医学或护眼知识的回答，必须先调用 search_knowledge；只可使用工具返回的内容，并明确注明其中的 source。查不到时直接说明当前知识库没有依据。
 仅做数据回答时，不要自行补充任何护眼方法；需要给出方法时必须同时调用 search_knowledge。就医安全提醒不受此限制。
-只查询当前用户 user_id=1。工具返回的数据均为本地聚合统计，不要索取或输出逐条原始事件。
+只查询运行时上下文指定的当前儿童 user_id。工具进程已绑定儿童，不能切换。工具返回的数据均为本地聚合统计，不要索取或输出逐条原始事件。
 当用户询问当前时间时调用 get_current_time。回答简洁、诚实，并清楚区分事实和一般建议。"""
 
 
@@ -112,7 +113,10 @@ def _tool_result_payload(data: dict[str, Any]) -> tuple[str | None, bool, Any]:
     return None, False, None
 
 
-def _result_preview(value: Any, limit: int = 1500) -> str:
+def _result_preview(value: Any, limit: int = 1500) -> Any:
+    # Keep the camera quality contract parseable by the tool card, even for long periods.
+    if isinstance(value, dict) and "sufficient" in value and "coverage" in value:
+        return value
     text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
     return text if len(text) <= limit else f"{text[:limit]}…"
 
@@ -120,7 +124,8 @@ def _result_preview(value: Any, limit: int = 1500) -> str:
 class Agent:
     """Own one reusable dsh subprocess and all live session identities."""
 
-    def __init__(self) -> None:
+    def __init__(self, user_id: int = 1) -> None:
+        self._user_id = user_id
         runtime_env = {
             "OPENAI_API_KEY": config.settings.openai_api_key,
             "OPENAI_BASE_URL": config.settings.openai_base_url,
@@ -129,6 +134,7 @@ class Agent:
             "DSH_MCP_PYTHON": sys.executable,
             "DSH_EYEYE_AGENT_ROOT": str(config.PROJECT_ROOT),
             "NODE_USE_ENV_PROXY": os.getenv("NODE_USE_ENV_PROXY", "1"),
+            "EYEYE_ACTIVE_USER_ID": str(user_id),
         }
         self._harness = DeepSeekHarness(
             provider="openai",
@@ -165,10 +171,9 @@ class Agent:
         with self._lock:
             self._live_session_ids.discard(session_id)
 
-    @staticmethod
-    def _validate_message(user_message: str, user_id: int) -> str:
-        if user_id != 1:
-            raise ValueError("Phase 1 only supports user_id=1")
+    def _validate_message(self, user_message: str, user_id: int) -> str:
+        if user_id != self._user_id:
+            raise ValueError("会话不属于当前儿童")
         message = user_message.strip()
         if not message:
             raise ValueError("user_message must not be empty")

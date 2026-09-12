@@ -23,7 +23,7 @@ JsonObject = dict[str, Any]
 DATE_RANGE_SCHEMA: JsonObject = {
     "type": "object",
     "properties": {
-        "user_id": {"type": "integer", "description": "当前用户 ID，固定为 1"},
+        "user_id": {"type": "integer", "description": "运行时上下文指定的当前儿童 ID；工具进程绑定该儿童，不可切换"},
         "start_date": {
             "type": "string",
             "format": "date",

@@ -6,14 +6,19 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "check:resources": "node scripts/sync-pixeldump.mjs --check && node scripts/check-pixel-resources.mjs",
+    "sync:resources": "node scripts/sync-pixeldump.mjs"
   },
   "dependencies": {
-    "@airjelly/react": "file:../vendor/airjelly-react-0.1.2.tgz",
+    "@airjelly/react": "file:../vendor/airjelly-react-0.1.2-48612e6-css1.tgz",
+    "@mediapipe/tasks-vision": "^1.0.1",
     "react": "19.2.7",
     "react-dom": "19.2.7"
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "20.11.2",
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.3",

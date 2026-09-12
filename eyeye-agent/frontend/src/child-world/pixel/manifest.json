@@ -1,0 +1,13 @@
+{
+  "source": "PixelDump/lib",
+  "sourceRevision": "working-tree",
+  "importedAt": "2026-09-10T07:26:11.380Z",
+  "files": {
+    "terrain.ts": "a57b1a2d0f3b1f61f5c3479caff128f3e98c680d4e7e4c95e8382355632e0074",
+    "terrain-renderer.ts": "94eeb9637bde6b3af51824477057d81fb7160cc25c98178b9550630c6fe0184f",
+    "terrain-resources.ts": "cac16ac0bda8371e8030afbe994c5e9dde8c2eba18fb4a859ed1aa02202195be",
+    "terrain-scene.ts": "921d1b217e1ef73a68782aba75bc895ee039ec1d982305b680e31d9872ec8956",
+    "explorer.ts": "e43a80ecaf320a0d6a160855cb3c1666b3ce3360b0826bb012601c653ba1dbfe",
+    "explorer-sprite.ts": "173a52ba455a2dd4842a48779fc2076c2f6afd78d5cef49bb0e24cfbb1f9d08c"
+  }
+}

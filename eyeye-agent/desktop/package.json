@@ -8,6 +8,8 @@
   "main": "main.mjs",
   "scripts": {
     "dev": "electron .",
+    "dev:hot": "EYEYE_DEV_SERVER=1 electron .",
+    "dev:launch": "electron .",
     "pack:local": "electron-builder --mac dir --arm64"
   },
   "devDependencies": {

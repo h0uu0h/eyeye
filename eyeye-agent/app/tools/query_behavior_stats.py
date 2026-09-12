@@ -7,12 +7,30 @@ from datetime import date, datetime
 from typing import Any
 
 from app import config
+from app.core.coverage import CAMERA_METRICS, PRESENCE_THRESHOLD, coverage_summary
 from app.storage import repository
+from app.child_scope import validate_tool_child
+
+
+def _metrics(minutes: list[dict], breaks: list[dict]) -> dict[str, Any]:
+    """Input minutes have already passed presence and daily coverage checks."""
+    blinks = [row["meta"]["blink_count"] for row in minutes if row["meta"].get("blink_count") is not None]
+    distances = [row["meta"]["avg_distance_cm"] for row in minutes if row["meta"].get("avg_distance_cm") is not None]
+    minimums = [row["meta"]["min_distance_cm"] for row in minutes if row["meta"].get("min_distance_cm") is not None]
+    return {
+        "blinks_per_min": round(sum(blinks) / len(blinks), 1) if blinks else None,
+        "avg_distance_cm": round(sum(distances) / len(distances), 1) if distances else None,
+        "min_distance_cm": min(minimums, default=None),
+        "break_count": len(breaks),
+        "break_total_min": round(sum(
+            (datetime.fromisoformat(row["ended_at"]) - datetime.fromisoformat(row["started_at"])).total_seconds() / 60
+            for row in breaks
+        ), 1),
+    }
 
 
 def query_behavior_stats(user_id: int, start_date: str, end_date: str) -> dict[str, Any]:
-    if user_id != 1:
-        raise ValueError("Phase 1 only permits user_id=1")
+    validate_tool_child(user_id)
     start = date.fromisoformat(start_date)
     end = date.fromisoformat(end_date)
 
@@ -22,88 +40,47 @@ def query_behavior_stats(user_id: int, start_date: str, end_date: str) -> dict[s
     breaks = repository.query_events(
         user_id, start, end, source=config.CAMERA_SOURCE, event_type="screen_break"
     )
-    if not minutes and not breaks:
-        return {
-            "found": False,
-            "period": {"start_date": start_date, "end_date": end_date},
-            "message": "该日期范围没有摄像头行为数据（需要运行 scripts/track_camera.py 采集）",
-        }
-
-    per_day: dict[str, dict[str, Any]] = defaultdict(
-        lambda: {
-            "monitored_min": 0,
-            "present_min": 0.0,
-            "blink_count": 0,
-            "distances": [],
-            "min_distance_cm": None,
-            "break_count": 0,
-            "break_total_min": 0.0,
-        }
-    )
+    cov = coverage_summary(user_id, start, end)
+    per_day: dict[str, list[dict]] = defaultdict(list)
+    breaks_per_day: dict[str, list[dict]] = defaultdict(list)
     for row in minutes:
-        day = per_day[row["started_at"][:10]]
-        meta = row["meta"]
-        day["monitored_min"] += 1
-        day["present_min"] += meta.get("presence_ratio", 0.0)
-        day["blink_count"] += meta.get("blink_count", 0)
-        if "avg_distance_cm" in meta:
-            day["distances"].append(meta["avg_distance_cm"])
-        if "min_distance_cm" in meta:
-            current = day["min_distance_cm"]
-            day["min_distance_cm"] = (
-                meta["min_distance_cm"]
-                if current is None
-                else min(current, meta["min_distance_cm"])
-            )
+        per_day[row["started_at"][:10]].append(row)
     for row in breaks:
-        day = per_day[row["started_at"][:10]]
-        seconds = (
-            datetime.fromisoformat(row["ended_at"]) - datetime.fromisoformat(row["started_at"])
-        ).total_seconds()
-        day["break_count"] += 1
-        day["break_total_min"] += seconds / 60
+        breaks_per_day[row["started_at"][:10]].append(row)
 
     daily = []
-    for day_key in sorted(per_day):
-        day = per_day[day_key]
-        present_min = day["present_min"]
-        distances = day.pop("distances")
-        daily.append(
-            {
-                "date": day_key,
-                "monitored_min": day["monitored_min"],
-                "present_min": round(present_min, 1),
-                "blinks_per_min": (
-                    round(day["blink_count"] / present_min, 1) if present_min >= 1 else None
-                ),
-                "avg_distance_cm": (
-                    round(sum(distances) / len(distances), 1) if distances else None
-                ),
-                "min_distance_cm": day["min_distance_cm"],
-                "break_count": day["break_count"],
-                "break_total_min": round(day["break_total_min"], 1),
-            }
-        )
+    eligible_minutes, eligible_breaks = [], []
+    missing = {key: None for key in CAMERA_METRICS}
+    for day_key in sorted(set(cov["daily"]) | set(breaks_per_day)):
+        rows = per_day.get(day_key, [])
+        day_breaks = breaks_per_day.get(day_key, [])
+        day_cov = cov["daily"].get(day_key, {"covered_min": 0, "coverage_rate": 0, "low_coverage": True})
+        valid = [row for row in rows if float(row["meta"].get("presence_ratio", 0)) >= PRESENCE_THRESHOLD]
+        sufficient = cov["sufficient"] and not day_cov["low_coverage"] and bool(valid)
+        if sufficient:
+            eligible_minutes.extend(valid)
+            eligible_breaks.extend(day_breaks)
+        daily.append({
+            "date": day_key,
+            "monitored_min": len(rows),
+            "present_min": round(sum(row["meta"].get("presence_ratio", 0) for row in rows), 1),
+            "covered_min": day_cov["covered_min"],
+            "coverage_rate": day_cov["coverage_rate"],
+            "sufficient": sufficient,
+            **(_metrics(valid, day_breaks) if sufficient else missing),
+        })
 
-    total_present = sum(item["present_min"] for item in daily)
-    total_blinks = sum(day["blink_count"] for day in per_day.values())
-    all_distances = [item["avg_distance_cm"] for item in daily if item["avg_distance_cm"]]
+    found = bool(minutes or breaks)
     return {
-        "found": True,
+        "found": found,
+        "sufficient": cov["sufficient"],
+        "coverage": cov,
+        "message": cov["message"] if found else "该日期范围没有摄像头行为记录，暂不生成统计。",
         "period": {"start_date": start_date, "end_date": end_date},
-        "note": "视距为基于虹膜直径的估算值；正常眨眼频率约 12-20 次/分钟，屏幕阅读时常降至一半以下",
-        "days_with_data": len(daily),
-        "monitored_min": sum(item["monitored_min"] for item in daily),
-        "present_min": round(total_present, 1),
-        "blinks_per_min": round(total_blinks / total_present, 1) if total_present >= 1 else None,
-        "avg_distance_cm": (
-            round(sum(all_distances) / len(all_distances), 1) if all_distances else None
-        ),
-        "min_distance_cm": min(
-            (item["min_distance_cm"] for item in daily if item["min_distance_cm"] is not None),
-            default=None,
-        ),
-        "break_count": sum(item["break_count"] for item in daily),
-        "break_total_min": round(sum(item["break_total_min"] for item in daily), 1),
+        "note": "眨眼频率按有效观察分钟计算；低覆盖日期不参与统计，视距为估算值。",
+        "days_with_data": len(set(per_day) | set(breaks_per_day)),
+        "monitored_min": len(minutes),
+        "present_min": round(sum(row["meta"].get("presence_ratio", 0) for row in minutes), 1),
+        **(_metrics(eligible_minutes, eligible_breaks) if cov["sufficient"] else missing),
         "daily": daily,
     }

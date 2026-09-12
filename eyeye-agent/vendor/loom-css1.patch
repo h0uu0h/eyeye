@@ -1,0 +1,6 @@
+diff --git a/src/classic/styles.ts b/src/classic/styles.ts
+--- a/src/classic/styles.ts
++++ b/src/classic/styles.ts
+@@ -1497,1 +1497,1 @@
+-  lines.push("  --aj-card-serif: Georgia, 'Songti SC', 'Noto Serif SC', 'SimSun', serif;");
++  lines.push(".aj-chart-frame { --aj-card-serif: Georgia, 'Songti SC', 'Noto Serif SC', 'SimSun', serif; }");

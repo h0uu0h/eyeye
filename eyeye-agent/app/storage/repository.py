@@ -37,8 +37,6 @@ def _validate_audience(audience: str) -> str:
 def create_conversation(
     *, user_id: int, audience: str, first_message: str | None = None
 ) -> dict[str, Any]:
-    if user_id != 1:
-        raise ValueError("Only user_id=1 is supported")
     audience = _validate_audience(audience)
     conversation_id = f"chat-{uuid.uuid4().hex}"
     now = _now()
@@ -64,8 +62,6 @@ def create_conversation(
 
 
 def list_conversations(*, user_id: int) -> list[dict[str, Any]]:
-    if user_id != 1:
-        raise ValueError("Only user_id=1 is supported")
     with db.connection() as database:
         rows = database.execute(
             """
@@ -85,8 +81,6 @@ def list_conversations(*, user_id: int) -> list[dict[str, Any]]:
 def get_conversation(
     *, conversation_id: str, user_id: int
 ) -> dict[str, Any] | None:
-    if user_id != 1:
-        raise ValueError("Only user_id=1 is supported")
     with db.connection() as database:
         row = database.execute(
             """
@@ -130,8 +124,6 @@ def append_conversation_message(
     content: str,
     steps: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    if user_id != 1:
-        raise ValueError("Only user_id=1 is supported")
     if role not in {"user", "assistant"}:
         raise ValueError("role must be 'user' or 'assistant'")
     now = _now()

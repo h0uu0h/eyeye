@@ -20,6 +20,7 @@ from app.mcp_server import (  # noqa: E402
     call_tool_payload,
     canonical_json_bytes,
 )
+from app import config  # noqa: E402
 from app.storage import repository  # noqa: E402
 
 
@@ -53,6 +54,11 @@ async def check_stdio() -> None:
         command=sys.executable,
         args=["-m", "app.mcp_server"],
         cwd=str(PROJECT_ROOT),
+        env={
+            "EYEYE_DATA_DIR": str(config.DATA_DIR),
+            "EYEYE_DATABASE_PATH": str(config.DATABASE_PATH),
+            "EYEYE_CAMERA_SOURCE": config.CAMERA_SOURCE,
+        },
     )
     async with stdio_client(parameters) as (read_stream, write_stream):
         async with ClientSession(read_stream, write_stream) as session:

@@ -1,0 +1,50 @@
+.eyeye-schedule { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.eyeye-schedule h2, .eyeye-schedule h3, .eyeye-schedule p { margin: 0; }
+.eyeye-schedule__intro, .eyeye-schedule__calendar-toolbar, .eyeye-schedule__navigation, .eyeye-schedule__agenda-heading { display: flex; justify-content: space-between; align-items: center; gap: var(--space-m); }
+.eyeye-schedule__intro > div { display: grid; gap: var(--space-xs); }
+.eyeye-schedule__intro > button { flex-shrink: 0; }
+.eyeye-schedule__calendar { border: 1px solid var(--color-border-primary); border-radius: var(--radius-l); overflow: hidden; background: var(--color-background-primary); }
+.eyeye-schedule__calendar-toolbar { padding: 16px; flex-wrap: wrap; }
+.eyeye-schedule__navigation { justify-content: flex-start; gap: 8px; }
+.eyeye-schedule__navigation > .aj-text { min-width: 118px; text-align: center; }
+.eyeye-schedule__month-scroll { overflow-x: auto; }
+.eyeye-schedule__month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); min-width: 560px; }
+.eyeye-schedule__weekday { padding: 12px 8px; text-align: right; border-top: 1px solid var(--color-border-primary); color: var(--color-content-secondary); font-size: 12px; background: var(--color-background-secondary); }
+.eyeye-schedule__month-day { min-width: 0; min-height: 114px; padding: 6px; border-top: 1px solid var(--color-border-primary); border-right: 1px solid var(--color-border-primary); background: var(--color-background-primary); }
+.eyeye-schedule__month-day:nth-child(7n) { border-right: 0; }
+.eyeye-schedule__month-day.is-outside { background: var(--color-background-secondary); }
+.eyeye-schedule__month-day.is-outside .eyeye-schedule__date { color: var(--color-content-tertiary); }
+.eyeye-schedule__month-day.is-selected { background: color-mix(in srgb, var(--eyeye-accent) 5%, var(--color-background-primary)); box-shadow: inset 0 0 0 1px var(--eyeye-accent); }
+.eyeye-schedule__date { display: flex; flex-direction: row-reverse; align-items: center; justify-content: flex-start; gap: 4px; width: 100%; padding: 0 0 4px; background: transparent; color: var(--color-content-primary); border: 0; border-radius: 4px; cursor: pointer; }
+.eyeye-schedule__date strong { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 13px; font-weight: 500; }
+.eyeye-schedule__date span { color: var(--eyeye-accent); font-size: 10px; }
+.eyeye-schedule__month-day.is-today .eyeye-schedule__date strong { background: var(--eyeye-accent); color: white; }
+.eyeye-schedule__date:hover { background: var(--eyeye-accent-soft); }
+.eyeye-schedule__day-events { display: grid; gap: 4px; }
+.eyeye-schedule .is-booked { --visit-color: #4879a8; }
+.eyeye-schedule .is-arrived { --visit-color: #ad732d; }
+.eyeye-schedule .is-completed { --visit-color: var(--eyeye-accent); }
+.eyeye-schedule .is-cancelled { --visit-color: var(--color-content-tertiary); }
+.eyeye-schedule__event { display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0; padding: 5px; border: 0; border-left: 2px solid var(--visit-color); border-radius: 3px; background: color-mix(in srgb, var(--visit-color) 10%, var(--color-background-primary)); color: var(--visit-color); text-align: left; font: inherit; font-size: 11px; cursor: pointer; }
+.eyeye-schedule__event time { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.eyeye-schedule__event span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.eyeye-schedule__event:hover { background: color-mix(in srgb, var(--visit-color) 20%, var(--color-background-primary)); }
+.eyeye-schedule__more { border: 0; background: transparent; padding: 2px 4px; color: var(--color-content-secondary); text-align: left; font-size: 11px; cursor: pointer; }
+.eyeye-schedule__legend { display: flex; gap: 12px; font-size: 11px; color: var(--color-content-secondary); }
+.eyeye-schedule__legend span { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.eyeye-schedule__legend i { width: 6px; height: 6px; border-radius: 50%; background: var(--visit-color); }
+.eyeye-schedule__agenda-heading { padding-bottom: 12px; border-bottom: 1px solid var(--color-border-primary); }
+.eyeye-schedule__visit { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--color-border-primary); }
+.eyeye-schedule__visit:last-child { border-bottom: 0; }
+.eyeye-schedule__visit > time { color: var(--visit-color); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.eyeye-schedule__visit-child { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.eyeye-schedule__day-empty { display: flex; justify-content: space-between; align-items: center; gap: var(--space-m); padding: 16px 0; }
+.eyeye-schedule__loading { padding: 72px 20px; text-align: center; color: var(--color-content-secondary); }
+.eyeye-schedule button:focus-visible { outline: 2px solid var(--eyeye-accent); outline-offset: 1px; }
+@media (max-width: 600px) {
+  .eyeye-schedule__calendar-toolbar { padding: 12px; gap: 12px; }
+  .eyeye-schedule__month-day { min-height: 100px; }
+  .eyeye-schedule__visit { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 10px; }
+  .eyeye-schedule__visit > button { grid-column: 2 / -1; justify-self: start; padding-left: 0; }
+  .eyeye-schedule__day-empty { align-items: flex-start; flex-direction: column; }
+}
